@@ -54,7 +54,10 @@ vm_args[0].ignoreUnrecognized = 1  # JNI_TRUE
 if lib.JNI_CreateJavaVM(jvm_ptr, ffi.cast("void **", env_ptr), vm_args) != 0:
     raise Exception("failed to load kson dynamic library")
 
-jvm = ffi.gc(jvm_ptr[0], lambda x: x[0].DestroyJavaVM(x))
+# The JVM is deliberately never destroyed: a JVM cannot be re-created in-process, and
+# destroying it from a finalizer let it die before the wrapped objects below, whose
+# finalizers call back into it (segfault at interpreter exit). The OS reclaims it.
+jvm = jvm_ptr[0]
 
 ###############
 # JNI Helpers #
@@ -90,6 +93,9 @@ def _delete_local_ref(env, jni_ref: Any):
     env[0].DeleteLocalRef(env, ffi.cast("jobject", jni_ref))
 
 def _delete_global_ref(jni_ref):
+    if sys.is_finalizing():
+        # Interpreter shutdown: the process is about to exit, so skip the JNI call.
+        return
     with AttachedJniThread() as env:
         env[0].DeleteGlobalRef(env, ffi.cast("jobject", jni_ref))
 
