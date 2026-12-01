@@ -23,29 +23,29 @@ sealed class EmbedDelim(val char: Char) {
     /** The full close delimiter string (either "%%" or "$$") */
     val closeDelimiter: String = "$char$char"
 
-    private val delimCharForRegex = Regex.escapeReplacement("$char")
+    private val delimCharForRegex = Regex.escape("$char")
 
     /**
-     * This regex matches strings that need to be escaped for including in a [closeDelimiter] delimited embed block
-     * The pattern also matches zero or more trailing slashes ensures that in a situation like `%\%\%`, we correctly
-     * identify that the leading `%\%` needs escaping, not the second
+     * This regex matches each delimiter char that needs an escape for including in a [closeDelimiter] delimited
+     * embed block: one followed, past zero or more backslashes, by another delimiter char. It is a lookahead so
+     * every delimiter char is judged on its own, even in a run like `%%%`, where the middle `%` is both the end
+     * of one `%%` and the start of the next.
      *
      * See [EmbedDelim] class doc for details on embed delimiter escaping
      */
-    private val needsEscapesPattern = "$delimCharForRegex\\\\*$delimCharForRegex\\\\*".toRegex()
+    private val needsEscapesPattern = "$delimCharForRegex(?=\\\\*$delimCharForRegex)".toRegex()
 
     /**
-     * This regex matches string that are escaped according to the embed block escape rules.
-     * The pattern also matches zero or more trailing slashes ensures that in a situation like `%\%\%`, we correctly
-     * identify that the leading `%\%` needs unescaping, not the second
+     * This regex matches a delimiter char and the escape backslash after it, when another delimiter char
+     * follows the backslashes. The follower is a lookahead so it can start the next match in a run like `%\%\%`.
      *
-     * NOTE: this pattern captures the slashes which must be re-inserted as capture groups.
-     *   The code in [escapeEmbedContent] relies on this fact—we tolerate this coupling so we
+     * NOTE: this pattern captures the backslashes that must be kept, as group 1.
+     *   [unescapeEmbedContent] relies on this fact—we tolerate this coupling so we
      *   can cache this compiled [Regex] here
      *
      * See [EmbedDelim] class doc for details on embed delimiter escaping
      */
-    private val hasEscapesPattern = "$delimCharForRegex\\\\([\\\\]*)$delimCharForRegex(\\\\*)".toRegex()
+    private val hasEscapesPattern = "$delimCharForRegex\\\\([\\\\]*)(?=$delimCharForRegex)".toRegex()
 
     /** Percent-style delimiter (%, %%), our "primary" delimiter */
     object Percent : EmbedDelim('%')
@@ -77,11 +77,9 @@ sealed class EmbedDelim(val char: Char) {
      * Perform any needed escapes on this embed content
      */
     fun escapeEmbedContent(content: String): String {
-        return content.replace(needsEscapesPattern) { matchResult ->
-            // For each match, insert an extra backslash between the delimiter chars
-            val match = matchResult.value
-            match[0] + "\\" + match.substring(1, match.length)
-        }
+        // Each match is one delimiter char that is followed (past any backslashes) by another;
+        // add a backslash right after it
+        return content.replace(needsEscapesPattern) { "${it.value}\\" }
     }
 
     /**
@@ -91,10 +89,10 @@ sealed class EmbedDelim(val char: Char) {
     fun unescapeEmbedContent(content: String): String {
         /**
          * Note: we rely on the structure of [hasEscapesPattern] here, in particular how it
-         *   groups in $1 the slashes which must be maintained between escaped delim chars we find,
-         *   and groups into $2 the slashes which must be maintained at the end
+         *   groups in group 1 the slashes which must be maintained between an escaped delim char
+         *   and the delim char that follows it
          */
-        return content.replace(hasEscapesPattern, "$delimCharForRegex\$1$delimCharForRegex\$2")
+        return content.replace(hasEscapesPattern) { "$char${it.groupValues[1]}" }
     }
 
     /**
@@ -111,8 +109,8 @@ sealed class EmbedDelim(val char: Char) {
     fun findEscapePositions(content: String): Sequence<Int> {
         return hasEscapesPattern.findAll(content)
             .map { matchResult ->
-                // The pattern matches: delimChar + backslash(es) + delimChar
-                // The first backslash (right after the first delimChar) is the escape backslash
+                // The pattern matches: delimChar + backslash(es), with the next delimChar as a lookahead
+                // The first backslash (right after the delimChar) is the escape backslash
                 // that gets removed during unescaping
                 matchResult.range.first + 1
             }
