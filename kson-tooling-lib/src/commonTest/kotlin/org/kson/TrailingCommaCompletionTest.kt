@@ -123,6 +123,42 @@ class TrailingCommaCompletionTest {
     @Test
     fun afterAnArrayInKson() = assertRemainingKeysOffered(Syntax.KSON, "array", "[1, 2]", "[]")
 
+    /** The comma ends the undelimited object before it, so the next key goes in the braces around the object */
+    @Test
+    fun afterAnUndelimitedObjectInKson() =
+        assertRemainingKeysOffered(Syntax.KSON, "object", "x: 1", "x: 'y'", "x: y: 1", "\n    x: 1\n    y: 'z'")
+
+    /** The comma ends the undelimited list before it, so the next key goes in the braces around the list */
+    @Test
+    fun afterAnUndelimitedListInKson() =
+        assertRemainingKeysOffered(Syntax.KSON, "array", "- 1", "- 'x'", "- x: 1", "\n    - 1\n    - 2")
+
+    /** The comma ended the undelimited value, so a caret indented like the value is in the braces around the value */
+    @Test
+    fun whenTheCaretIsIndentedLikeTheValueTheCommaEnded() {
+        for (documentWithCaret in listOf(
+            "{\n  level1:\n    string1: 'x',\n    <caret>\n}",
+            "{\n  level1:\n    array1:\n      - 1\n      - 2,\n    <caret>\n}"
+        )) {
+            assertEquals(keysAt(0) - "level1", labelsAtCaret(documentWithCaret), documentWithCaret)
+        }
+    }
+
+    /** A key with no value is not a property, so after the comma every key is offered, even the key with no value */
+    @Test
+    fun afterAKeyWithNoValue() {
+        val wrong = Syntax.entries.flatMap { syntax ->
+            (0..MAX_DEPTH).flatMap { depth ->
+                caretPlacements.mapNotNull { (placement, objectWith) ->
+                    val documentWithCaret = document(syntax, depth, objectWith("${syntax.key("boolean$depth")}: "))
+                    val offered = labelsAtCaret(documentWithCaret)
+                    if (offered == keysAt(depth)) null else "$syntax at depth $depth, caret $placement: offered $offered"
+                }
+            }
+        }
+        assertEquals(emptyList(), wrong)
+    }
+
     @Test
     fun betweenAStringAndTheNextKey() {
         val expected = keysAt(2) - "string2" - "number2"
@@ -181,6 +217,30 @@ class TrailingCommaCompletionTest {
             "level1:\n  string1: 'primary'<caret>,\n  number1: 3"
         )) {
             assertEquals(emptySet(), labelsAtCaret(documentWithCaret), documentWithCaret)
+        }
+    }
+
+    /** An undelimited object has not ended before the comma, so a key typed before the comma joins the object */
+    @Test
+    fun aCaretBeforeTheCommaOfAnUndelimitedObjectCompletesThatObject() {
+        for (documentWithCaret in listOf(
+            "{ level1: string1: 'x' <caret>, }",
+            "{\n  level1:\n    string1: 'x'\n    <caret>,\n}"
+        )) {
+            assertEquals(keysAt(1) - "string1", labelsAtCaret(documentWithCaret), documentWithCaret)
+        }
+    }
+
+    /** A key with no value still takes a value before the comma, so the values for the key are offered */
+    @Test
+    fun aCaretBetweenAColonAndItsCommaCompletesItsValue() {
+        for (documentWithCaret in listOf(
+            "{ boolean0: <caret>, }",
+            "{ boolean0:<caret>, }",
+            "{ \"boolean0\": <caret>,\n}",
+            "{ level1: { boolean1: <caret>, } }"
+        )) {
+            assertEquals(setOf("true", "false"), labelsAtCaret(documentWithCaret), documentWithCaret)
         }
     }
 

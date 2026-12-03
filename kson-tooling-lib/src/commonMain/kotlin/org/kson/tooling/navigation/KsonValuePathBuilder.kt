@@ -99,6 +99,7 @@ internal data class NewKeySite(val objectPointer: TreePointer<AstNode>, val repl
  *
  * The builder handles several cursor-position scenarios:
  * - **Position after colon**: adds the property name to target the value being entered
+ * - **Position after comma**: targets the object or list holding the comma (for completions)
  * - **Position on a property key**: includes the property name in the path (for definition lookups)
  * - **Position outside token**: removes the last path element to target the parent (for completions),
  *   or resolves nothing (for definition lookups)
@@ -151,6 +152,8 @@ class KsonValuePathBuilder(
         val rootNode = document.rootAstNode
             ?: return if (document.content.isBlank()) CaretPath(TreePointer(JsonPointer.ROOT), null) else null
 
+        afterCommaCaretPath(rootNode, tokenContext.lastToken)?.let { return it }
+
         // Navigate to the target node and build the path via the AST walker.  A caret with no token at
         // or before it sits before the tree, which starts at its first meaningful token.
         val navResult = tokenContext.lastToken?.let { navigateFromToken(rootNode, it, tokenContext.isInsideToken) }
@@ -165,6 +168,20 @@ class KsonValuePathBuilder(
             includePropertyKeys = includePropertyKeys,
             meaningfulTokens = document.meaningfulTokens
         )
+    }
+
+    /**
+     * Caret past the comma that follows [lastToken]: target the object or list the comma is in.  In a list, a second
+     * comma directly after the first is an error element, and the error element is the target.
+     * Returns null when the caret is not in this position, or when the comma is outside the tree.
+     */
+    private fun afterCommaCaretPath(rootNode: AstNode, lastToken: Token?): CaretPath? {
+        val tokens = document.meaningfulTokens
+        val comma = lastToken?.let { tokens.getOrNull(tokens.indexOf(it) + 1) }
+            ?.takeIf { it.tokenType == TokenType.COMMA && location.isAtOrAfter(it.lexeme.location.end) }
+            ?: return null
+        val container = AstNodeWalker.navigateToLocationWithPointer(rootNode, comma.lexeme.location.end) ?: return null
+        return CaretPath(container.pointerFromRoot, placeholderLocation = null)
     }
 
     /**
@@ -243,9 +260,8 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * The meaningful tokens that start at or before the location, in document order, without commas.
-     * A comma separates entries and holds nothing to type, so the caret is resolved against the token before it.
-     * The EOF token is excluded from consideration.
+     * The meaningful tokens that start at or before [location], in document order.
+     * Commas and the EOF token are left out because neither is part of a value.
      */
     private fun meaningfulTokensUpTo(location: Coordinates): List<Token> {
         return document.meaningfulTokens

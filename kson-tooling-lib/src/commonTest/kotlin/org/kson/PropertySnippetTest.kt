@@ -714,6 +714,17 @@ class PropertySnippetTest {
     }
 
     @Test
+    fun emptyPositionAfterACommaOpensAPropertyOfTheBraces() {
+        // The comma ends the undelimited object or list before it
+        for (document in listOf(
+            "{\n  settings:\n    theme: dark,\n  <caret>\n}",
+            "{\n  items:\n    - {id: x},\n  <caret>\n}"
+        )) {
+            assertEquals(document.replace("<caret>", "tags: [<caret>]"), accept(layoutSchema, document, "tags"))
+        }
+    }
+
+    @Test
     fun keyAfterAClosedValueInsideAnOpenObjectOpensItsProperty() {
         assertEquals(
             "settings:\n  theme: 'dark'\n  tags: '<caret>'",

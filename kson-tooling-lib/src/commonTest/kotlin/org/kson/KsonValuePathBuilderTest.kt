@@ -484,6 +484,39 @@ class KsonValuePathBuilderTest {
     }
 
     @Test
+    fun testBuildTreePointerToPosition_afterCommaBetweenDashListsInBrackets_forCompletion() {
+        // `[- 1, - 2]` is a bracket list of two dash lists.  Past the comma the caret is in the bracket list, not in
+        // the first dash list
+        assertPathAtCaret(
+            "{outer: [- 1,<caret> - 2]}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_afterCommaOutsideTree_forCompletion() {
+        // a comma after an undelimited object is trailing content outside the tree, so the caret is resolved from the
+        // token before the comma
+        assertPathAtCaret(
+            "a:\n  b: 1,\n  <caret>",
+            expectedPath = JsonPointer.fromTokens(listOf("a")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_afterCommaBeforeFurtherComma_forCompletion() {
+        // extra commas directly after the comma form an error element, so the error element is the node at the
+        // comma's end
+        assertPathAtCaret(
+            "{x: [1,<caret>,, 2]}",
+            expectedPath = JsonPointer.fromTokens(listOf("x", "1")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
     fun testBuildTreePointerToPosition_betweenValueAndCloser_forCompletion() {
         // the caret is at the `}`, not past it, so it is still on `act`
         assertPathAtCaret(
