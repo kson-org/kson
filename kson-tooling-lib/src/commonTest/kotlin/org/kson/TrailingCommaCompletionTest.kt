@@ -195,7 +195,7 @@ class TrailingCommaCompletionTest {
         }
     }
 
-    /** A closer holds nothing to type, so right after an object or list, before its comma, the caret is past it */
+    /** A closer ends a value, so a caret right after an object or list, before the comma, is past the object or list */
     @Test
     fun aCaretBetweenACloserAndItsCommaCompletesTheObjectAroundIt() {
         for ((key, documentWithCaret) in listOf(

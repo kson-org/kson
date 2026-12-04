@@ -323,7 +323,7 @@ class KsonValuePathBuilderTest {
 
     @Test
     fun testBuildTreePointerToPosition_rightAfterComma_forDefinition() {
-        // a comma holds nothing to describe, so the caret touching its end is on no token
+        // a comma is neither a key nor a value, so a caret at the end of the comma is on no token
         assertPathAtCaret(
             "{\"outer\": {\"a\": 1,<caret>\n}}",
             expectedPath = null
@@ -381,7 +381,7 @@ class KsonValuePathBuilderTest {
 
     @Test
     fun testBuildTreePointerToPosition_betweenCloserAndComma_forCompletion() {
-        // a closer holds nothing to type, so a caret touching its end is past it, in the object around what it closes
+        // a closer ends a value, so a caret at the end of the closer is past the value, in the object around the value
         assertPathAtCaret(
             "{\"outer\": {\"x\": 1}<caret>, \"b\": 2}",
             expectedPath = JsonPointer.ROOT,
@@ -588,7 +588,7 @@ class KsonValuePathBuilderTest {
 
     @Test
     fun testBuildTreePointerToPosition_betweenColonAndComma() {
-        // a comma holds nothing to type, so the caret at it is still right after the colon
+        // a comma is not part of a value, so a caret before the comma is still right after the colon
         assertPathAtCaret(
             "{a: <caret>,}",
             expectedPath = JsonPointer.fromTokens(listOf("a")),

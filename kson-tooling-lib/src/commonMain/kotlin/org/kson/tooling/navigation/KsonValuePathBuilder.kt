@@ -238,13 +238,13 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * Navigates to the node that [token] stands for when the caret is inside or past the token.
-     * By default the token stands for the deepest node whose span contains the token's start.
+     * Navigates to the node that [token] belongs to, typically the deepest node that contains the token's start.
      *
-     * A closer the caret is past stands for the container it closes.  A span includes its end, so
-     * the closer's start can find the container's last value instead (`b` in `{a: b}`).
-     * The closer's end finds the container itself, unless the parser ignored the closer (an end-dot
-     * inside `{}`) and the container carries on.
+     * In `{a: b}<caret>`, `b` ends where `}` begins, so looking up `}`'s start would find `b` rather than the object
+     * itself.  When [token] is one of [CONTAINER_CLOSERS] and [isInsideToken] is false, the lookup uses the token's end
+     * instead, and the found node is returned if it ends exactly where the token ends.  Otherwise the lookup returns the
+     * deepest node that contains the token's start, just like any other token.  The parser ignores an end-dot inside
+     * `{}`, so no node ends at the end-dot and the lookup uses the start.
      */
     private fun navigateFromToken(
         rootNode: AstNode,
@@ -270,8 +270,8 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * Whether [position] is inside [token], either end included, except at a closer's end: a closer holds nothing to
-     * type, so a position touching its end is past it.
+     * Whether [position] is inside [token]'s span.  Both ends are included, except the end of a closer e.g.:
+     * `<caret>xxx`, `xxx<caret>` and `<caret>}` are inside, `}<caret>` is not.
      */
     private fun isPositionInsideToken(
         token: Token?,
@@ -320,11 +320,10 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * Finds the COLON that the caret follows with no value between them.
-     * Returns [lastToken] if it is a COLON.  Returns the token immediately preceding [lastToken] if that is
-     * a COLON and the caret is inside [lastToken]: the caret on a delimiter right after an empty value
-     * position, as at the `}` of `{a: <caret>}`.  A caret past [lastToken] does not follow that colon
-     * directly, whatever token comes before [lastToken].
+     * Finds the nearest COLON at or before [lastToken] in the meaningful token stream.
+     * Returns the COLON token if [lastToken] is itself a COLON, or if [isLocationInsideToken] is true and the token
+     * immediately preceding [lastToken] is a COLON (handles the caret on a delimiter right after an empty value
+     * position, such as the `}` in `{a: <caret>}`).
      */
     private fun findNearestPrecedingColon(
         lastToken: Token,
