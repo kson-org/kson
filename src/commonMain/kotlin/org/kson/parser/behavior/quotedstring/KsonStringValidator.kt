@@ -104,30 +104,44 @@ class KsonStringValidator {
         while (!scanner.eof()) {
             val char = scanner.peek()
 
-            // Check for illegal control characters (0x00-0x1F)
-            if (char.code in 0x00..0x1F) {
+            if (isIllegalControlChar(char)) {
                 messageSink.error(scanner.currentLocation(), MessageType.STRING_CONTROL_CHARACTER.create(char.toString()))
+                // Stop validating if we just hit a raw newline in this string. The user must decide whether this string
+                // ends here or needs an escape, so any validation past this before that's resolved is noise
+                if (char == '\n') {
+                    break
+                }
                 scanner.advance()
                 continue
             }
 
-            if (char != '\\') {
+            if (char == '\\') {
+                val escapeStartLocation = scanner.currentLocation()
                 scanner.advance()
-                continue
-            }
+                if (!scanner.eof() && isIllegalControlChar(scanner.peek())) {
+                    // a backslash cannot escape a raw control character, so report this character with our illegal
+                    // control character handling above rather than as an illegal escape sequence
+                    continue
+                }
 
-            validateEscapeSequence(scanner, stringQuote, messageSink)
+                validateEscapeSequence(scanner, escapeStartLocation, stringQuote, messageSink)
+            } else {
+                scanner.advance()
+            }
         }
     }
 
+    /**
+     * Returns true if the given character is an illegal control character, as defined in the JSON RFC8259 spec
+     */
+    private fun isIllegalControlChar(char: Char): Boolean = char.code in 0x00..0x1F
+
     private fun validateEscapeSequence(
         scanner: StringContentScanner,
+        escapeStartLocation: Location,
         stringQuote: StringQuote,
         messageSink: MessageSink
     ) {
-        val escapeStartLocation = scanner.currentLocation()
-        scanner.advance() // consume backslash
-
         if (scanner.eof()) {
             // Incomplete escape at end of string
             messageSink.error(escapeStartLocation, MessageType.STRING_BAD_ESCAPE.create("\\"))
