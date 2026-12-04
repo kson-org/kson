@@ -220,13 +220,14 @@ enum class MessageType(
         }
 
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
-            val badControlCharArg = parsedArgs.getArg("Control Character")
-            require(badControlCharArg?.length == 1) { "Expected arg to be a single control character" }
-            val badControlChar = badControlCharArg[0]
+            val badControlChars = parsedArgs.getArg("Control Character")
+            require(badControlChars?.length == 1 || badControlChars == "\r\n") {
+                "Expected arg to be a single control character or a CRLF"
+            }
 
-            val multiLineHint = if (badControlChar == '\n') " (for multi-line text, use an Embed Block)" else ""
+            val multiLineHint = if (badControlChars.endsWith('\n')) " (for multi-line text, use an Embed Block)" else ""
             return "Control characters must be escaped in strings$multiLineHint. " +
-                    "Please use the escape for this character instead: \"${renderForJsonString(badControlChar.toString())}\""
+                    "This escape may be used instead: \"${renderForJsonString(badControlChars)}\""
         }
     },
     STRING_BAD_UNICODE_ESCAPE {

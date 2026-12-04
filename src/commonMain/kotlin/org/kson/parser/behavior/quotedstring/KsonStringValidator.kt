@@ -105,13 +105,18 @@ class KsonStringValidator {
             val char = scanner.peek()
 
             if (isIllegalControlChar(char)) {
-                messageSink.error(scanner.currentLocation(), MessageType.STRING_CONTROL_CHARACTER.create(char.toString()))
+                // a CRLF is a single newline, so report it as one problem
+                val controlChars = if (char == '\r' && scanner.peekNext() == '\n') "\r\n" else char.toString()
+                messageSink.error(
+                    scanner.currentLocation(controlChars.length),
+                    MessageType.STRING_CONTROL_CHARACTER.create(controlChars)
+                )
                 // Stop validating if we just hit a raw newline in this string. The user must decide whether this string
                 // ends here or needs an escape, so any validation past this before that's resolved is noise
-                if (char == '\n') {
+                if (controlChars.endsWith('\n')) {
                     break
                 }
-                scanner.advance()
+                repeat(controlChars.length) { scanner.advance() }
                 continue
             }
 
@@ -254,6 +259,11 @@ class KsonStringValidator {
         } else {
             throw ShouldNotHappenException("`eof()` should be checked before calling this")
         }
+
+        /**
+         * The [Char] after [peek], or `null` if there is none
+         */
+        fun peekNext(): Char? = source.getOrNull(currentIndex + 1)
 
         fun advance() {
             if (!eof()) {
