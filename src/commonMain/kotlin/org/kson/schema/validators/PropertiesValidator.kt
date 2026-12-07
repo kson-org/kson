@@ -6,9 +6,13 @@ import org.kson.value.KsonObjectProperty
 import org.kson.parser.Location
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
+import org.kson.schema.JsonBooleanSchema
+import org.kson.schema.JsonObjectSchema
 import org.kson.schema.JsonObjectValidator
 import org.kson.schema.JsonSchema
+import org.kson.schema.NotASchema
 import org.kson.schema.Subschema
+import org.kson.schema.ValidationContext
 import org.kson.validation.SourceContext
 
 /** A pre-compiled regex from a JSON Schema `patternProperties` key, paired with its sub-schema. */
@@ -25,9 +29,12 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
 
         // First, validate regular properties
         propertySchemas?.forEach { (key, schema) ->
-            if (schema is JsonSchema) {
-                objectProperties[key.value]?.let { objectProperty ->
-                    schema.validate(objectProperty, messageSink, sourceContext)
+            objectProperties[key.value]?.let { objectProperty ->
+                when (schema) {
+                    is JsonObjectSchema ->
+                        schema.validate(objectProperty, messageSink, ValidationContext(sourceContext, key.value))
+                    is JsonBooleanSchema -> schema.validate(objectProperty, messageSink, sourceContext)
+                    is NotASchema -> Unit
                 }
             }
             seenKeys.add(key.value)

@@ -163,16 +163,20 @@ internal class JsonObjectSchema(
       .firstOrNull()
       ?.propertySchemas ?: emptyMap()
 
-  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
+    validate(ksonValue, messageSink, ValidationContext(sourceContext, propertyName = null))
+
+  /** Validates [ksonValue], which is a property's value when [context] names the property */
+  internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
     if (typeValidator != null) {
-      if (!typeValidator.validate(ksonValue, messageSink)) {
+      if (!typeValidator.validate(ksonValue, messageSink, context)) {
         // the wrong type: nothing else can meaningfully be checked
         return
       }
     }
 
     schemaValidators.forEach { validator ->
-      validator.validate(ksonValue, messageSink, sourceContext)
+      validator.validate(ksonValue, messageSink, context.sourceContext)
     }
   }
 }
