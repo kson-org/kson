@@ -1,9 +1,9 @@
 package org.kson.tooling
 
+import org.kson.ast.AstNode
 import org.kson.parser.Coordinates
 import org.kson.parser.behavior.StringUnquoted
 import org.kson.schema.IndexedSchemaDocuments
-import org.kson.tooling.navigation.KsonValuePathBuilder
 import org.kson.tooling.navigation.NavigatedSchema
 import org.kson.tooling.navigation.SchemaNavigator
 import org.kson.tooling.navigation.allowedAlongTrails
@@ -11,6 +11,7 @@ import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
+import org.kson.walker.TreePointer
 
 /** Gives property completions a [SnippetEdit] that opens the value, where the schema pins its type. */
 internal object PropertySnippetBuilder {
@@ -19,10 +20,11 @@ internal object PropertySnippetBuilder {
         completions: List<CompletionItem>,
         document: ToolingDocument,
         caret: Coordinates,
+        objectPointer: TreePointer<AstNode>,
         indexedDocuments: IndexedSchemaDocuments
     ): List<CompletionItem> {
         if (completions.none { it.kind == CompletionKind.PROPERTY }) return completions
-        val site = KsonValuePathBuilder(document, caret).newKeySite() ?: return completions
+        val site = NewKeySite.at(document, caret, objectPointer) ?: return completions
         // Not narrowed: adding the property may change which branches the document fits
         val navigator = SchemaNavigator(indexedDocuments, carryDeadEnds = true, narrow = false)
         return completions.map { item ->

@@ -190,7 +190,7 @@ object KsonTooling {
         } else {
             completions
         }
-        return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, indexedDocuments)
+        return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, caretPath.pointer, indexedDocuments)
     }
 
     /**
