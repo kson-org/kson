@@ -660,7 +660,7 @@ class PropertySnippetTest {
     @Test
     fun caretTouchingAnotherTokenStaysPlain() {
         assertPlain(keySchema, "name: 'x'\n<caret>tags: []", "settings")
-        assertPlain(keySchema, "settings: {}<caret>", "theme")
+        assertPlain(keySchema, "settings: {}<caret>", "name")
         assertPlain(keySchema, "settings:<caret>", "theme")
     }
 
@@ -708,6 +708,17 @@ class PropertySnippetTest {
             "settings: {size: 3}\n<caret>",
             "settings: {x: true}\n<caret>",
             "settings:\n  theme: dark.\n<caret>"
+        )) {
+            assertEquals(document.replace("<caret>", "tags: [<caret>]"), accept(layoutSchema, document, "tags"))
+        }
+    }
+
+    @Test
+    fun emptyPositionAfterACommaOpensAPropertyOfTheBraces() {
+        // The comma ends the undelimited object or list before it
+        for (document in listOf(
+            "{\n  settings:\n    theme: dark,\n  <caret>\n}",
+            "{\n  items:\n    - {id: x},\n  <caret>\n}"
         )) {
             assertEquals(document.replace("<caret>", "tags: [<caret>]"), accept(layoutSchema, document, "tags"))
         }
