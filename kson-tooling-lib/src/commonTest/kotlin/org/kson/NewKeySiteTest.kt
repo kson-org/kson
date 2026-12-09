@@ -22,7 +22,7 @@ class NewKeySiteTest {
         val beforeCaret = documentWithCaret.take(caretIndex)
         val caret = Coordinates(beforeCaret.count { it == '\n' }, caretIndex - (beforeCaret.lastIndexOf('\n') + 1))
         val document = parse(documentWithCaret.replace("<caret>", ""))
-        val objectPointer = KsonValuePathBuilder(document, caret).buildCaretPath(includePropertyKeys = false)!!.pointer
+        val objectPointer = KsonValuePathBuilder(document, caret).buildCaretPath()!!.pointer
         return NewKeySite.at(document, caret, objectPointer)
     }
 

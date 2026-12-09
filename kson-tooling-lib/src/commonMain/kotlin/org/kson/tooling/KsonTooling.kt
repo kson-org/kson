@@ -17,6 +17,7 @@ import org.kson.schema.RefResolution
 import org.kson.schema.ResolvedRef
 import org.kson.schema.SchemaDocument
 import org.kson.schema.descend
+import org.kson.tooling.navigation.CaretSite
 import org.kson.validation.SourceContext
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonString
@@ -60,7 +61,7 @@ object KsonTooling {
         column: Int
     ): String? {
         val parsedSchema = schema.partialKsonValue ?: return null
-        val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return null
+        val documentPointer = CaretSite.on(document, Coordinates(line, column)) ?: return null
         val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
 
         val schemaInfos = validSchemas.mapNotNull { ref ->
@@ -93,7 +94,7 @@ object KsonTooling {
         column: Int
     ): List<Range> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
-        val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return emptyList()
+        val documentPointer = CaretSite.on(document, Coordinates(line, column)) ?: return emptyList()
         val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
 
         val definitions = validSchemas.filterNot { it.resolvedValue is KsonBoolean }.ifEmpty { validSchemas }
@@ -126,7 +127,7 @@ object KsonTooling {
     ): List<Range> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val schemaAst = schema.rootAstNode ?: return emptyList()
-        val documentPointer = KsonValuePathBuilder(schema, Coordinates(line, column)).buildTreePointerToPosition() ?: return emptyList()
+        val documentPointer = CaretSite.on(schema, Coordinates(line, column)) ?: return emptyList()
 
         // Return early if we are not in a $ref string
         if( documentPointer.pointer.tokens.lastOrNull() != $$"$ref") { return emptyList() }
@@ -175,7 +176,7 @@ object KsonTooling {
     ): List<CompletionItem> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val caret = Coordinates(line, column)
-        val caretPath = KsonValuePathBuilder(document, caret).buildCaretPath(includePropertyKeys = false) ?: return emptyList()
+        val caretPath = KsonValuePathBuilder(document, caret).buildCaretPath() ?: return emptyList()
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
         val validSchemas = resolveSchemas(indexedDocuments, document, caretPath.pointer, caretPath.placeholderLocation)
 

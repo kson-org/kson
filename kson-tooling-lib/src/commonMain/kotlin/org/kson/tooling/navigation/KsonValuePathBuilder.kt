@@ -5,9 +5,6 @@ import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.Token
 import org.kson.parser.TokenType
-import org.kson.parser.behavior.StringQuote
-import org.kson.parser.behavior.quotedstring.QuotedStringContentTransformer
-import org.kson.stdlibx.exceptions.ShouldNotHappenException
 import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.walker.AstNodeWalker
 import org.kson.walker.NodeChildren
@@ -32,22 +29,12 @@ private data class TokenContext(
     val isInsideToken: Boolean
 )
 
-/** The tokens that end a container: its closing delimiter, or the end-dot or end-dash of an undelimited one */
-private val CONTAINER_CLOSERS = setOf(
-    TokenType.CURLY_BRACE_R,
-    TokenType.SQUARE_BRACKET_R,
-    TokenType.ANGLE_BRACKET_R,
-    TokenType.DOT,
-    TokenType.END_DASH
-)
-
 /**
  * The result of resolving a caret position: the pointer through the document's AST from its root to
  * the target value, plus the span of the value the caret is currently authoring (the "placeholder").
  *
- * [placeholderLocation] is only populated for completion (where the half-typed value must not
- * disqualify the schema branches it selects among); it is null for definition/hover lookups,
- * which treat the committed value at the caret as authoritative.  During narrowing the navigator
+ * [placeholderLocation] is the half-typed value at the caret, which must not disqualify the schema branches it selects
+ * among; it is null when the caret isn't on a string, number, or other single value. During narrowing the navigator
  * forgives validation errors raised inside this span, so the half-typed value never disqualifies a branch.
  *
  * [caretPastValueToken] is true when the caret sits at or beyond a committed string value's
@@ -78,12 +65,12 @@ data class CaretPath(
  * as leaves that navigation passes through, while the surrounding tree structure
  * remains intact.
  *
- * The builder handles several cursor-position scenarios:
+ * The builder handles several cursor-position scenarios for completion:
  * - **Position after colon**: adds the property name to target the value being entered
- * - **Position after comma**: targets the object or list holding the comma (for completions)
- * - **Position on a property key**: includes the property name in the path (for definition lookups)
- * - **Position outside token**: removes the last path element to target the parent (for completions),
- *   or resolves nothing (for definition lookups)
+ * - **Position after comma**: targets the object or list holding the comma
+ * - **Position outside token**: removes the last path element to target the parent
+ *
+ * For the value the caret is on (hover, definition, `$ref`), see [CaretSite.on].
  *
  * @param document The pre-parsed KSON document
  * @param location The cursor position (zero-based line and column)
@@ -92,41 +79,22 @@ class KsonValuePathBuilder(
     private val document: ToolingDocument,
     private val location: Coordinates
 ) {
-
-    /**
-     * Builds a JSON Pointer from the document root to the target location.
-     *
-     * @param includePropertyKeys True for a definition or hover lookup: the cursor must be inside a token, and a
-     *   property key resolves to its property rather than to the object holding it.  False for completion, which
-     *   resolves a cursor anywhere.  Default is true.
-     * @return A [TreePointer] through the document's AST from root to target, or null if the document is
-     *         completely unparseable or a definition or hover lookup finds the cursor on no token in the tree
-     */
-    fun buildTreePointerToPosition(includePropertyKeys: Boolean = true): TreePointer<AstNode>? =
-        buildCaretPath(includePropertyKeys)?.pointer
-
     /**
      * Resolves the caret position into a [CaretPath]: the pointer to the target value plus
      * the placeholder span of the value the caret is authoring.
      *
      * The placeholder is derived from the same token context that drives path adjustment, so it is
      * known precisely at the point the pointer is built — no re-derivation from the parsed value by
-     * caret coordinates is needed.  It is only populated for completion (`includePropertyKeys =
-     * false`); definition/hover lookups leave it null and treat the committed value as authoritative.
+     * caret coordinates is needed.
      *
      * A caret can also fall outside the tree entirely: a key with no `:` yet is not a keyword, so an
      * undelimited object ends at it and everything from there on is trailing content.
      *
-     * A definition/hover lookup describes the token the caret is inside, so it resolves nothing for a
-     * caret in whitespace, in a comment, at a comma or past a closer, nor for a token outside the tree.
-     *
-     * @return The resolved [CaretPath], or null if the document is completely unparseable or a
-     *   definition/hover lookup finds the caret on no token in the tree
+     * @return The resolved [CaretPath], or null if the document is completely unparseable
      */
-    fun buildCaretPath(includePropertyKeys: Boolean = true): CaretPath? {
+    fun buildCaretPath(): CaretPath? {
         // Analyze token context using meaningful (non-whitespace) tokens
         val tokenContext = analyzeTokenContext(location)
-        if (includePropertyKeys && !tokenContext.isInsideToken) return null
 
         val rootNode = document.rootAstNode
             ?: return if (document.content.isBlank()) CaretPath(TreePointer(JsonPointer.ROOT), null) else null
@@ -136,7 +104,7 @@ class KsonValuePathBuilder(
         // Navigate to the target node and build the path via the AST walker.  A caret with no token at
         // or before it sits before the tree, which starts at its first meaningful token.
         val navResult = tokenContext.lastToken?.let { navigateFromToken(rootNode, it, tokenContext.isInsideToken) }
-            ?: return if (includePropertyKeys) null else caretOutsideTreePath(rootNode)
+            ?: return caretOutsideTreePath(rootNode)
 
         // Adjust the path based on token context (colon handling, boundary checks)
         return adjustPathForLocationContext(
@@ -144,7 +112,6 @@ class KsonValuePathBuilder(
             lastToken = tokenContext.lastToken,
             targetNode = navResult.value,
             isLocationInsideToken = tokenContext.isInsideToken,
-            includePropertyKeys = includePropertyKeys,
             meaningfulTokens = document.meaningfulTokens
         )
     }
@@ -179,7 +146,6 @@ class KsonValuePathBuilder(
             lastToken = anchor,
             targetNode = navResult.value,
             isLocationInsideToken = false,
-            includePropertyKeys = false,
             meaningfulTokens = document.meaningfulTokens
         )
         return caretPath.copy(pointer = enclosingObjectPointer(rootNode, caretPath.pointer))
@@ -249,52 +215,6 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * Whether [position] is inside [token]'s span.  Both ends are included, except the end of a closer e.g.:
-     * `<caret>xxx`, `xxx<caret>` and `<caret>}` are inside, `}<caret>` is not.
-     */
-    private fun isPositionInsideToken(
-        token: Token?,
-        position: Coordinates
-    ): Boolean {
-        val tokenLocation = token?.lexeme?.location ?: return false
-        if (token.tokenType in CONTAINER_CLOSERS && position == tokenLocation.end) return false
-        return Location.containsCoordinates(tokenLocation, position)
-    }
-
-    /**
-     * The name of the key that [token] belongs to, with escapes decoded, or null when [token] isn't part of a key
-     * - `name` → `name`
-     * - `"caf\u00e9"`, from its text or either quote → `café`
-     */
-    private fun keyName(token: Token, meaningfulTokens: List<Token>): String? {
-        val textIndex = when (token.tokenType) {
-            TokenType.UNQUOTED_STRING -> return token.lexeme.text
-            TokenType.STRING_CONTENT -> meaningfulTokens.indexOf(token)
-            TokenType.STRING_CLOSE_QUOTE -> meaningfulTokens.indexOf(token) - 1
-            TokenType.STRING_OPEN_QUOTE -> meaningfulTokens.indexOf(token) + 1
-            else -> return null
-        }
-
-        val text = meaningfulTokens[textIndex]
-        val openQuote = meaningfulTokens.getOrNull(textIndex - 1)
-
-        if (text.tokenType != TokenType.STRING_CONTENT || openQuote?.tokenType != TokenType.STRING_OPEN_QUOTE) {
-            throw ShouldNotHappenException("A key's text must sit between its quotes")
-        }
-
-        val stringQuote = StringQuote.fromChar(openQuote.lexeme.text.single())
-        return QuotedStringContentTransformer(text.lexeme.text, text.lexeme.location, stringQuote).processedContent
-    }
-
-    /**
-     * Finds the name of the key right before [colonToken], or null when there's no key there.
-     */
-    private fun findPropertyNameBeforeColon(colonToken: Token, meaningfulTokens: List<Token>): String? {
-        val keyToken = meaningfulTokens.getOrNull(meaningfulTokens.indexOf(colonToken) - 1) ?: return null
-        return keyName(keyToken, meaningfulTokens)
-    }
-
-    /**
      * Finds the nearest COLON at or before [lastToken] in the meaningful token stream.
      * Returns the COLON token if [lastToken] is itself a COLON, or if [isLocationInsideToken] is true and the token
      * immediately preceding [lastToken] is a COLON (handles the caret on a delimiter right after an empty value
@@ -318,15 +238,13 @@ class KsonValuePathBuilder(
      *
      * Handles special cases:
      * 1. Location after a colon: Add the property name to target the value being entered
-     * 2. Location on a property key: Add the property name to the path (for definition lookups)
-     * 3. Location past the token: Remove the last path element to target the parent
+     * 2. Location past the token: Remove the last path element to target the parent
      */
     private fun adjustPathForLocationContext(
         pointer: TreePointer<AstNode>,
         lastToken: Token?,
         targetNode: AstNode,
         isLocationInsideToken: Boolean,
-        includePropertyKeys: Boolean,
         meaningfulTokens: List<Token>
     ): CaretPath {
         val colonToken = lastToken?.let { findNearestPrecedingColon(it, isLocationInsideToken, meaningfulTokens) }
@@ -335,9 +253,8 @@ class KsonValuePathBuilder(
         // Cases are tried in priority order; each helper returns null when its case does not apply,
         // and the final leaf/as-is case always produces a result.
         afterColonCaretPath(pointer, colonToken, colonPropertyName, targetNode)?.let { return it }
-        propertyKeyCaretPath(pointer, lastToken, targetNode, includePropertyKeys, meaningfulTokens)?.let { return it }
         parentCaretPath(pointer, lastToken, isLocationInsideToken)?.let { return it }
-        return leafOrAsIsCaretPath(pointer, lastToken, targetNode, includePropertyKeys)
+        return leafOrAsIsCaretPath(pointer, lastToken, targetNode)
     }
 
     /**
@@ -361,22 +278,6 @@ class KsonValuePathBuilder(
                 Location.containsCoordinates(AstNodeWalker.getLocation(targetNode), colonToken.lexeme.location.start)
         if (!atParentObject) return null
         return CaretPath(pointer.child(colonPropertyName), placeholderLocation = null)
-    }
-
-    /**
-     * The property whose key the caret is on (see [keyName]), e.g. `na<caret>me: x` → `/name`, or null when the caret
-     * isn't on a key or [includePropertyKeys] is false
-     */
-    private fun propertyKeyCaretPath(
-        pointer: TreePointer<AstNode>,
-        lastToken: Token?,
-        targetNode: AstNode,
-        includePropertyKeys: Boolean,
-        meaningfulTokens: List<Token>
-    ): CaretPath? {
-        if (!includePropertyKeys || AstNodeWalker.getChildren(targetNode) !is NodeChildren.Object) return null
-        val propertyName = lastToken?.let { keyName(it, meaningfulTokens) } ?: return null
-        return CaretPath(pointer.child(propertyName), placeholderLocation = null)
     }
 
     /**
@@ -409,9 +310,8 @@ class KsonValuePathBuilder(
         pointer: TreePointer<AstNode>,
         lastToken: Token?,
         targetNode: AstNode,
-        includePropertyKeys: Boolean
     ): CaretPath {
-        val isLeafValue = !includePropertyKeys && AstNodeWalker.getChildren(targetNode) is NodeChildren.Leaf
+        val isLeafValue = AstNodeWalker.getChildren(targetNode) is NodeChildren.Leaf
         val placeholder = if (isLeafValue) AstNodeWalker.getLocation(targetNode) else null
         val caretPastValueToken = isLeafValue && lastToken != null &&
                 lastToken.tokenType == TokenType.STRING_CLOSE_QUOTE &&
