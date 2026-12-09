@@ -264,13 +264,14 @@ class KsonValuePathBuilder(
     /**
      * The name of the key that [token] belongs to, with escapes decoded, or null when [token] isn't part of a key
      * - `name` → `name`
-     * - `"caf\u00e9"`, from its text or its close quote → `café`
+     * - `"caf\u00e9"`, from its text or either quote → `café`
      */
     private fun keyName(token: Token, meaningfulTokens: List<Token>): String? {
         val textIndex = when (token.tokenType) {
             TokenType.UNQUOTED_STRING -> return token.lexeme.text
             TokenType.STRING_CONTENT -> meaningfulTokens.indexOf(token)
             TokenType.STRING_CLOSE_QUOTE -> meaningfulTokens.indexOf(token) - 1
+            TokenType.STRING_OPEN_QUOTE -> meaningfulTokens.indexOf(token) + 1
             else -> return null
         }
 
@@ -363,9 +364,8 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * Location on a property key (UNQUOTED_STRING, STRING_OPEN_QUOTE, or STRING_CONTENT token) at the
-     * parent object, e.g. mid-name in `user<caret>name`, while keeping property keys (definition
-     * lookups): add the property name to the path.  Returns null when the caret is not on a key.
+     * The property whose key the caret is on (see [keyName]), e.g. `na<caret>me: x` → `/name`, or null when the caret
+     * isn't on a key or [includePropertyKeys] is false
      */
     private fun propertyKeyCaretPath(
         pointer: TreePointer<AstNode>,
@@ -374,13 +374,8 @@ class KsonValuePathBuilder(
         includePropertyKeys: Boolean,
         meaningfulTokens: List<Token>
     ): CaretPath? {
-        val onPropertyKey = (lastToken?.tokenType == TokenType.UNQUOTED_STRING ||
-                        lastToken?.tokenType == TokenType.STRING_OPEN_QUOTE ||
-                        lastToken?.tokenType == TokenType.STRING_CONTENT) &&
-                AstNodeWalker.getChildren(targetNode) is NodeChildren.Object &&
-                includePropertyKeys
-        if (!onPropertyKey) return null
-        val propertyName = keyName(lastToken, meaningfulTokens) ?: lastToken.lexeme.text
+        if (!includePropertyKeys || AstNodeWalker.getChildren(targetNode) !is NodeChildren.Object) return null
+        val propertyName = lastToken?.let { keyName(it, meaningfulTokens) } ?: return null
         return CaretPath(pointer.child(propertyName), placeholderLocation = null)
     }
 

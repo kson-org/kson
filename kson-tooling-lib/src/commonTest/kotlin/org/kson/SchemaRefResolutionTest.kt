@@ -198,7 +198,7 @@ class SchemaRefResolutionTest {
 
     @Test
     fun testResolveRef_cursorBeforeRefKeyCloseQuote() {
-        // Cursor before the key's close quote is on the object holding "$ref", not on "$ref" itself
+        // Cursor before the key's close quote is on "$ref", so it resolves like its value
         assertRefResolution($$"""
             type: object
             properties:
@@ -208,7 +208,8 @@ class SchemaRefResolutionTest {
               .
             '$defs':
               User:
-                type: object
+                <target>type: object
+                .</target>
         """.trimIndent())
     }
 

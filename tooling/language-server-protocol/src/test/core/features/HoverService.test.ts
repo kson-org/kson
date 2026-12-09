@@ -46,6 +46,21 @@ describe('HoverService', () => {
         assertHoverContains(hover, 'Port number');
     });
 
+    it('should return hover for a quoted key from quote to quote', () => {
+        const schema = `{
+            properties: {
+                name: {
+                    type: string
+                    description: "The name of the service"
+                }
+            }
+        }`;
+
+        // just before the key's close quote: { "name|": "test" }
+        const hover = getHover('{ "name": "test" }', pos(0, 7), schema);
+        assertHoverContains(hover, 'The name of the service');
+    });
+
     it('should return hover with markdown format', () => {
         const schemaContent = `{
             type: object

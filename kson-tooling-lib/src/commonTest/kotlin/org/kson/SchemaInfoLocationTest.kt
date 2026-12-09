@@ -698,6 +698,7 @@ class SchemaInfoLocationTest {
     {
       "description": "The document",
       "properties": {
+        "": { "description": "The empty key" },
         "name": { "description": "The name" },
         "tags": { "description": "The tags", "items": { "description": "A tag" } },
         "obj": { "description": "The obj object", "properties": { "b": { "description": "The b property" } } }
@@ -710,7 +711,10 @@ class SchemaInfoLocationTest {
         for ((placement, documentWithCaret, expected) in listOf(
             Triple("touching a colon", "name<caret>: x", "The name"),
             Triple("right after a colon", "name:<caret> x", "The name"),
-            Triple("before a key's close quote", "\"name<caret>\": x", "The document"),
+            Triple("before a key's open quote", "<caret>\"name\": x", "The name"),
+            Triple("before a key's close quote", "\"name<caret>\": x", "The name"),
+            Triple("after a stray empty string", "{ \"\"<caret> }", "The empty key"),
+            Triple("inside an empty key", "\"<caret>\": x", "The empty key"),
             Triple("on an opening bracket", "tags: <caret>[red]", "The tags"),
             Triple("just inside an opening bracket", "tags: [<caret> red]", "The tags"),
             Triple("just inside an opening brace", "obj: {<caret> b: x}", "The obj object"),
