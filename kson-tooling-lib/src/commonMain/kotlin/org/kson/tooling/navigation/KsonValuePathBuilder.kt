@@ -262,40 +262,35 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * Finds the property name from the token stream that precedes a COLON token.
-     *
-     * Walks backwards from the colon to find the nearest UNQUOTED_STRING or
-     * STRING_CONTENT token, which contains the property key text.
+     * The name of the key that [token] belongs to, with escapes decoded, or null when [token] isn't part of a key
+     * - `name` → `name`
+     * - `"caf\u00e9"`, from its text or its close quote → `café`
+     */
+    private fun keyName(token: Token, meaningfulTokens: List<Token>): String? {
+        val textIndex = when (token.tokenType) {
+            TokenType.UNQUOTED_STRING -> return token.lexeme.text
+            TokenType.STRING_CONTENT -> meaningfulTokens.indexOf(token)
+            TokenType.STRING_CLOSE_QUOTE -> meaningfulTokens.indexOf(token) - 1
+            else -> return null
+        }
+
+        val text = meaningfulTokens[textIndex]
+        val openQuote = meaningfulTokens.getOrNull(textIndex - 1)
+
+        if (text.tokenType != TokenType.STRING_CONTENT || openQuote?.tokenType != TokenType.STRING_OPEN_QUOTE) {
+            throw ShouldNotHappenException("A key's text must sit between its quotes")
+        }
+
+        val stringQuote = StringQuote.fromChar(openQuote.lexeme.text.single())
+        return QuotedStringContentTransformer(text.lexeme.text, text.lexeme.location, stringQuote).processedContent
+    }
+
+    /**
+     * Finds the name of the key right before [colonToken], or null when there's no key there.
      */
     private fun findPropertyNameBeforeColon(colonToken: Token, meaningfulTokens: List<Token>): String? {
-        val colonIndex = meaningfulTokens.indexOf(colonToken)
-        if (colonIndex <= 0) return null
-        // Walk backwards to find the key token (skip STRING_CLOSE_QUOTE if present)
-        for (i in (colonIndex - 1) downTo 0) {
-            val token = meaningfulTokens[i]
-            return when (token.tokenType) {
-                TokenType.UNQUOTED_STRING -> token.lexeme.text
-                TokenType.STRING_CONTENT -> {
-                    if (i - 1 < 0
-                        || meaningfulTokens[i - 1].tokenType != TokenType.STRING_OPEN_QUOTE) {
-                        throw ShouldNotHappenException("String content must be preceded by a quote")
-                    }
-
-                    val stringQuote = StringQuote.fromChar(meaningfulTokens[i - 1].lexeme.text.single())
-
-                    // process the raw string to get the rendered key name
-                    QuotedStringContentTransformer(
-                        token.lexeme.text,
-                        token.lexeme.location,
-                        stringQuote
-                    ).processedContent
-                }
-                // skip quote, look for content
-                TokenType.STRING_CLOSE_QUOTE -> continue
-                else -> null
-            }
-        }
-        return null
+        val keyToken = meaningfulTokens.getOrNull(meaningfulTokens.indexOf(colonToken) - 1) ?: return null
+        return keyName(keyToken, meaningfulTokens)
     }
 
     /**
@@ -385,24 +380,7 @@ class KsonValuePathBuilder(
                 AstNodeWalker.getChildren(targetNode) is NodeChildren.Object &&
                 includePropertyKeys
         if (!onPropertyKey) return null
-
-        // Extract the property name from the token, processing escapes for quoted keys
-        val propertyName = if (lastToken.tokenType == TokenType.STRING_CONTENT) {
-            val openQuoteTokenIndex = meaningfulTokens.indexOf(lastToken) - 1
-            if (openQuoteTokenIndex < 0
-                || meaningfulTokens[openQuoteTokenIndex].tokenType != TokenType.STRING_OPEN_QUOTE) {
-                throw ShouldNotHappenException("String content must be preceded by a quote")
-            }
-
-            val stringQuoteToken = meaningfulTokens[openQuoteTokenIndex]
-            val stringQuote = StringQuote.fromChar(stringQuoteToken.lexeme.text.single())
-            QuotedStringContentTransformer(
-                lastToken.lexeme.text,
-                lastToken.lexeme.location,
-                stringQuote
-            ).processedContent
-        } else
-            lastToken.lexeme.text
+        val propertyName = keyName(lastToken, meaningfulTokens) ?: lastToken.lexeme.text
         return CaretPath(pointer.child(propertyName), placeholderLocation = null)
     }
 
