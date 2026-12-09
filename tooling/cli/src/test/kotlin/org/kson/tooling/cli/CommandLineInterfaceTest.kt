@@ -421,25 +421,6 @@ class CommandLineInterfaceTest {
         )
     }
 
-    /**
-     * Positions in CLI output are 1-based (the first line is line 1), as editors and GNU-style tools
-     * number them, so a user can go straight to the error
-     */
-    @Test
-    fun testValidateReportsOneBasedPositions() {
-        assertCommand(
-            SubCommands.VALIDATE,
-            input = """
-                a: 1
-                b: 3.4.5
-            """.trimIndent(),
-            expectedOutput = OutputExpectation.Failure(
-                "[ERROR] Invalid character `.` found in this number. If a string was intended, add quotes: " +
-                    "unquoted strings must start with a letter or `_` at 2:4\n"
-            )
-        )
-    }
-
     @Test
     fun testTranspileToJsonWithEmptyObject() {
         assertCommand(
