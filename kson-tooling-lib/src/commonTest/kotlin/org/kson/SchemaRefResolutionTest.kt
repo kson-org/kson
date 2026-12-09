@@ -197,8 +197,8 @@ class SchemaRefResolutionTest {
     }
 
     @Test
-    fun testResolveRef_cursorOnRefKey() {
-        // Cursor on the "$ref" key itself, not the value
+    fun testResolveRef_cursorBeforeRefKeyCloseQuote() {
+        // Cursor before the key's close quote is on the object holding "$ref", not on "$ref" itself
         assertRefResolution($$"""
             type: object
             properties:
@@ -209,6 +209,23 @@ class SchemaRefResolutionTest {
             '$defs':
               User:
                 type: object
+        """.trimIndent())
+    }
+
+    @Test
+    fun testResolveRef_cursorWithinRefKey() {
+        // Cursor inside the "$ref" key is on "$ref", so it resolves like its value
+        assertRefResolution($$"""
+            type: object
+            properties:
+              user:
+                '$r<cursor>ef': '#/$defs/User'
+                .
+              .
+            '$defs':
+              User:
+                <target>type: object
+                .</target>
         """.trimIndent())
     }
 
