@@ -6,15 +6,16 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.ValidationContext
 
+/** The `enum` keyword: the instance must equal one of its [values] */
 internal class Enum(private val enum: KsonList) : Assertion {
+    val values: List<KsonValue> get() = enum.elements
+
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val enumValues = enum.elements
         if (!enumValues.contains(ksonValue)) {
             reportEnumValueNotAllowed(ksonValue, messageSink, enumValues)
         }
     }
-
-    override fun pinnedValues(): Set<KsonValue> = enum.elements.toSet()
 }
 
 internal fun reportEnumValueNotAllowed(ksonValue: KsonValue, messageSink: MessageSink, allowedValues: Iterable<KsonValue>) {

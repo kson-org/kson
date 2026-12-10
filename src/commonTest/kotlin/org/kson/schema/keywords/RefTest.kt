@@ -6,12 +6,11 @@ import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonObjectSchema
+import org.kson.schema.JsonSchema
 import org.kson.schema.JsonSchemaTest
 import org.kson.schema.SchemaDocument
 import org.kson.schema.SchemaDocumentIndex
-import org.kson.schema.Subschema
-import org.kson.value.KsonObject
-import org.kson.value.KsonValue
+import org.kson.schema.propertySchema
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -20,19 +19,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class RefTest : JsonSchemaTest {
-    private class SchemaFixture(source: String) {
-        private val root = assertIs<KsonObject>(assertNotNull(KsonCore.parseToAst(source).ksonValue))
-        private val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
+    private fun rootOf(schema: String): JsonObjectSchema = assertIs(
+        SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst(schema).ksonValue))).rootSchema
+    )
 
-        fun schemaAt(vararg path: String): Subschema {
-            val value = path.fold<String, KsonValue>(root) { enclosing, name ->
-                assertIs<KsonObject>(enclosing).propertyLookup.getValue(name)
-            }
-            return schemaDocumentIndex.schemaOf(value)
-        }
+    private fun JsonObjectSchema.definition(name: String): JsonSchema =
+        assertNotNull(keyword<Defs>()).byName.getValue(name)
 
-        fun refAt(vararg path: String): Ref = assertNotNull(assertIs<JsonObjectSchema>(schemaAt(*path)).ref)
-    }
+    private fun JsonObjectSchema.refOfProperty(name: String): Ref =
+        assertNotNull(assertIs<JsonObjectSchema>(propertySchema(name)).ref)
 
     private val propertyRefToARefThatNamesNothing = $$"""
         properties: { p: { '$ref': '#/definitions/a' } }
@@ -42,29 +37,29 @@ class RefTest : JsonSchemaTest {
 
     @Test
     fun aChainEndsAtTheFirstSchemaWithoutARef() {
-        val schemas = SchemaFixture(
+        val root = rootOf(
             $$"""
                 properties: { p: { '$ref': '#/definitions/a' } }
                 definitions: { a: { '$ref': '#/definitions/b' }, b: { type: string } }
             """.trimIndent()
         )
-        assertSame<Subschema?>(schemas.schemaAt("definitions", "b"), schemas.refAt("properties", "p").chainEnd())
+        assertSame(root.definition("b"), root.refOfProperty("p").chainEnd())
     }
 
     @Test
     fun aChainThatLeadsBackIntoItselfHasNoEnd() {
-        val schemas = SchemaFixture(
+        val root = rootOf(
             $$"""
                 properties: { p: { '$ref': '#/definitions/a' } }
                 definitions: { a: { '$ref': '#/definitions/b' }, b: { '$ref': '#/definitions/a' } }
             """.trimIndent()
         )
-        assertNull(schemas.refAt("properties", "p").chainEnd())
+        assertNull(root.refOfProperty("p").chainEnd())
     }
 
     @Test
     fun aChainWhoseRefNamesNothingHasNoEnd() {
-        assertNull(SchemaFixture(propertyRefToARefThatNamesNothing).refAt("properties", "p").chainEnd())
+        assertNull(rootOf(propertyRefToARefThatNamesNothing).refOfProperty("p").chainEnd())
     }
 
     @Test
@@ -92,6 +87,14 @@ class RefTest : JsonSchemaTest {
             definitions: { a: { '$ref': '#/definitions/b' }, b: 42 }
         """.trimIndent()
         val messages = validateAgainstSchemaWithErrors("p: 1", schema, listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN))
-        assertEquals(SchemaFixture(schema).schemaAt("definitions", "b").errors, messages)
+        assertEquals(
+            listOf(
+                LoggedMessage(
+                    Location(Coordinates(1, 52), Coordinates(1, 54), 101, 103),
+                    MessageType.SCHEMA_OBJECT_OR_BOOLEAN.create()
+                )
+            ),
+            messages
+        )
     }
 }

@@ -6,7 +6,11 @@ import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
+import org.kson.schema.keywords.Properties
 import org.kson.validation.SourceContext
+import org.kson.value.KsonList
+import org.kson.value.KsonObject
+import org.kson.value.KsonValue
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -108,7 +112,8 @@ interface JsonSchemaTest {
 
     /**
      * Assertion helper for testing that [source] is successfully parsed by the schema parser
-     * (produces non-null jsonSchema) with no error messages
+     * (produces non-null jsonSchema) with no error messages, and that none of the schemas it holds has
+     * two keywords of one class
      */
     fun assertValidSchema(
         source: String,
@@ -116,10 +121,8 @@ interface JsonSchemaTest {
         externalSchemaSources: Map<String, String> = emptyMap()
     ): JsonSchema {
         val messageSink = MessageSink()
-        val jsonSchema = SchemaParser.parseSchemaRoot(
-            indexWithExternalDocuments(source, message, externalSchemaSources),
-            messageSink
-        )
+        val schemaDocumentIndex = indexWithExternalDocuments(source, message, externalSchemaSources)
+        val jsonSchema = SchemaParser.parseSchemaRoot(schemaDocumentIndex, messageSink)
 
         val parseMessages = messageSink.loggedMessages()
         assertTrue(
@@ -127,6 +130,7 @@ interface JsonSchemaTest {
                     parseMessages.joinToString("\n") + message
         )
         assertNotNull(jsonSchema, "Should produce a non-null schema when parsing succeeds $message")
+        schemaDocumentIndex.assertNoRepeatedKeywordClasses()
 
         return jsonSchema
     }
@@ -154,4 +158,23 @@ interface JsonSchemaTest {
         }
         return schemaDocumentIndex
     }
+}
+
+/** The subschema of the property [name] among the `properties` of this schema */
+internal fun JsonObjectSchema.propertySchema(name: String): Subschema =
+    assertNotNull(keyword<Properties>()).byName.entries.single { (propertyName, _) -> propertyName.value == name }.value
+
+/** Asserts that no object in this index's root document, read as a schema, has two keywords of one class */
+internal fun SchemaDocumentIndex.assertNoRepeatedKeywordClasses() {
+    root.value.selfAndDescendants().forEach { value ->
+        val keywords = (schemaOf(value) as? JsonObjectSchema)?.keywords ?: return@forEach
+        val classNames = keywords.map { it::class.simpleName }
+        assertEquals(classNames.distinct(), classNames, "The schema at ${value.location} has two keywords of one class")
+    }
+}
+
+private fun KsonValue.selfAndDescendants(): Sequence<KsonValue> = sequenceOf(this) + when (this) {
+    is KsonObject -> propertyLookup.values.asSequence().flatMap { it.selfAndDescendants() }
+    is KsonList -> elements.asSequence().flatMap { it.selfAndDescendants() }
+    else -> emptySequence()
 }

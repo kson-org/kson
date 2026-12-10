@@ -509,6 +509,41 @@ class AdditionalPropertiesTest : JsonSchemaTest {
     }
 
     @Test
+    fun testCombinatorBesideACommentADefaultAndDefinitionsIsStillNamed() {
+        val errors = assertKsonSchemaErrors(
+            """
+                task_a: "oops, should be an object"
+            """,
+            $$"""
+                {
+                    "additionalProperties": {
+                        "$comment": "a task or a group of them",
+                        "default": {},
+                        "definitions": {"unused": {}},
+                        "oneOf": [
+                            {"$ref": "#/$defs/TaskGroupModel"},
+                            {"$ref": "#/$defs/TaskModel"}
+                        ]
+                    },
+                    "$defs": {
+                        "TaskGroupModel": {"type": "object"},
+                        "TaskModel": {"type": "object"}
+                    }
+                }
+            """,
+            listOf(
+                SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH,
+                SCHEMA_VALUE_TYPE_MISMATCH
+            )
+        )
+
+        assertEquals(
+            "Property 'task_a' must conform to 'one of: TaskGroupModel, TaskModel'",
+            errors[0].message.toString()
+        )
+    }
+
+    @Test
     fun testCombinatorBesideAKeywordThatConstrainsNothingIsStillNamed() {
         // a keyword holding what is not a schema is not given, so the `oneOf` is still the only keyword of its schema
         val errorTypes = mapOf(

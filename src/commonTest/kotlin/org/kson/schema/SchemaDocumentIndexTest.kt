@@ -2,6 +2,7 @@ package org.kson.schema
 
 import org.kson.KsonCore
 import org.kson.parser.messages.MessageType
+import org.kson.schema.keywords.Defs
 import org.kson.uri.UriReference
 import org.kson.value.KsonObject
 import org.kson.value.KsonString
@@ -896,19 +897,17 @@ class SchemaDocumentIndexTest {
 
     @Test
     fun refsToOnePointerLeadToTheSchemaReadThere() {
-        val rootValue = value(
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value(
             $$"""
                 properties: { p: { '$ref': '#/definitions/a' }, q: { '$ref': '#/definitions/a' } }
                 definitions: { a: { type: string } }
             """.trimIndent()
-        )
-        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(rootValue))
+        )))
         val root = assertIs<JsonObjectSchema>(schemaDocumentIndex.rootSchema)
-        val propertyValues = assertIs<KsonObject>(rootValue.propertyLookup.getValue("properties")).propertyLookup
         fun refChainEndOf(property: String): JsonSchema? =
-            assertIs<JsonObjectSchema>(schemaDocumentIndex.schemaOf(propertyValues.getValue(property))).ref?.chainEnd()
+            assertIs<JsonObjectSchema>(root.propertySchema(property)).ref?.chainEnd()
 
-        val a = root.definitions?.entries?.single { it.key.value == "a" }?.value
+        val a = root.keyword<Defs>()?.byName?.get("a")
         assertIs<JsonObjectSchema>(a)
         assertSame(a, refChainEndOf("p"))
         assertSame(a, refChainEndOf("q"))

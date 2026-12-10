@@ -9,13 +9,13 @@ import org.kson.schema.JsonSchema
 
 /**
  * The `additionalProperties` keyword: [schema] applies to each property that [properties] does not name and
- * [patternProperties] does not match.  Its error for a property that `false` disallows names [schemaTitle].
+ * [patternProperties] does not match.  Its error for a property that `false` disallows names [title].
  */
 internal class AdditionalProperties(
     val schema: JsonSchema,
     properties: Properties?,
     patternProperties: PatternProperties?,
-    private val schemaTitle: String?
+    private val title: String?
 ) : Applicator {
 
     private val namedProperties: List<String> = properties?.byName.orEmpty().keys.map { it.value }
@@ -35,7 +35,7 @@ internal class AdditionalProperties(
             additionalProperties.forEach { property ->
                 messageSink.error(
                     property.propName.location, MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED.create(
-                        property.propName.value, schemaTitle ?: "", allowedPropertiesString, allowedPatternsString
+                        property.propName.value, title ?: "", allowedPropertiesString, allowedPatternsString
                     )
                 )
             }

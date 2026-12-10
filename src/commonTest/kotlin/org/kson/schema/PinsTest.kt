@@ -1,8 +1,7 @@
 package org.kson.schema
 
 import org.kson.KsonCore
-import org.kson.value.KsonList
-import org.kson.value.KsonObject
+import org.kson.schema.keywords.OneOf
 import org.kson.value.KsonValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,12 +15,8 @@ class PinsTest {
     private fun compiled(schema: String): JsonSchema =
         assertIs<JsonSchema>(SchemaDocumentIndex(SchemaDocument(kson(schema))).rootSchema)
 
-    private fun branchesOf(union: String): List<JsonSchema> {
-        val root = kson(union) as KsonObject
-        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
-        val oneOf = root.propertyLookup.getValue("oneOf") as KsonList
-        return oneOf.elements.map { assertIs<JsonSchema>(schemaDocumentIndex.schemaOf(it)) }
-    }
+    private fun branchesOf(union: String): List<JsonSchema> =
+        assertNotNull(assertIs<JsonObjectSchema>(compiled(union)).keyword<OneOf>()).branches
 
     private val shapes = branchesOf(
         """
@@ -603,6 +598,14 @@ class PinsTest {
 
         val enumBesideMinLength = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
         assertPinned(Pins.ofAll(enumBesideMinLength, kson("kind: circle")), branches = listOf(0))
+    }
+
+    @Test
+    fun aConstStillPinsBesideAnnotationsAndDefinitions() {
+        val besideAnnotations = unionWithKindRef(
+            "A: { title: Circle, description: round, default: circle, definitions: { d: {} }, const: circle }"
+        )
+        assertPinned(Pins.ofAll(besideAnnotations, kson("kind: circle")), branches = listOf(0))
     }
 
     @Test

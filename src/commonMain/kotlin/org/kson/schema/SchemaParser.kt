@@ -54,6 +54,7 @@ internal class ObjectSchemaReader(
         reportNonStringId()
 
         val metadata = parseMetadata()
+        val title = metadata.title?.let(::Title)
         val typeValidator = parseTypeValidator()
 
         // Order here drives the order errors land in messageSink; preserve it.
@@ -104,9 +105,14 @@ internal class ObjectSchemaReader(
 
         return JsonObjectSchema(
             messageSink.loggedMessages(),
-            metadata.title, metadata.description, metadata.comment,
-            metadata.default, metadata.definitions,
-            listOfNotNull(typeValidator) + validators
+            listOfNotNull(
+                title,
+                metadata.description?.let(::Description),
+                metadata.comment?.let(::Comment),
+                metadata.default?.let(::Default),
+                metadata.definitions?.let(::Defs),
+                typeValidator
+            ) + validators
         )
     }
 
@@ -131,10 +137,7 @@ internal class ObjectSchemaReader(
      * are not read.  When the `$ref` names nothing, the schema object is [not a schema][NotASchema.DanglingRef].
      */
     private fun readRef(ref: KsonString): Subschema = when (val resolution = lookup.schemaNamedBy(ref.value)) {
-        is SchemaResolution.Found -> JsonObjectSchema(
-            emptyList(),
-            null, null, null, null, null, listOf(Ref(ref, resolution.target))
-        )
+        is SchemaResolution.Found -> JsonObjectSchema(emptyList(), listOf(Ref(ref, resolution.target)))
         is SchemaResolution.Failed -> NotASchema.DanglingRef(ref, resolution.failure)
     }
 
@@ -210,7 +213,7 @@ internal class ObjectSchemaReader(
         val description: String?,
         val comment: String?,
         val default: KsonValue?,
-        val definitions: Map<KsonString, JsonSchema>?,
+        val definitions: Map<String, JsonSchema>?,
     )
 
     /**
@@ -232,8 +235,8 @@ internal class ObjectSchemaReader(
         val default = schemaProperties["default"]
         val definitions = schemaProperties["definitions"]?.let { definitionsValue ->
             if (definitionsValue is KsonObject) {
-                definitionsValue.propertyMap.entries.mapNotNull { (name, value) ->
-                    jsonSchema("definitions", name)?.let { value.propName to it }
+                definitionsValue.propertyLookup.keys.mapNotNull { name ->
+                    jsonSchema("definitions", name)?.let { name to it }
                 }.toMap()
             } else {
                 messageSink.error(definitionsValue.location, SCHEMA_OBJECT_REQUIRED.create("definitions"))

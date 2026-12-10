@@ -6,14 +6,8 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
-import org.kson.schema.keywords.AllOf
-import org.kson.schema.keywords.AnyOf
-import org.kson.schema.keywords.Keyword
-import org.kson.schema.keywords.OneOf
-import org.kson.schema.keywords.Properties
-import org.kson.schema.keywords.Ref
-import org.kson.schema.keywords.Required
-import org.kson.schema.keywords.Type
+import org.kson.schema.keywords.*
+import org.kson.schema.keywords.Enum
 import org.kson.validation.SourceContext
 import org.kson.validation.Validator
 
@@ -73,17 +67,19 @@ internal fun JsonSchema.isValid(
  */
 internal class JsonObjectSchema(
     override val errors: List<LoggedMessage>,
-    val title: String?,
-    val description: String?,
-    val comment: String?,
-    val default: KsonValue?,
-    val definitions: Map<KsonString, JsonSchema>?,
-
     override val keywords: List<Keyword>
 ) : JsonSchema {
 
-  /** The `$ref` of this schema */
-  internal val ref: Ref? get() = keywords.filterIsInstance<Ref>().firstOrNull()
+  /** This schema's [K] keyword, or null if it has none */
+  inline fun <reified K : Keyword> keyword(): K? {
+    require(K::class !in keywordCategories) { "${K::class.simpleName} is a category of keywords, not a keyword" }
+    return keywords.firstNotNullOfOrNull { it as? K }
+  }
+
+  val title: String? get() = keyword<Title>()?.value
+  val description: String? get() = keyword<Description>()?.value
+
+  internal val ref: Ref? get() = keyword<Ref>()
 
   override fun descriptionWithDefault(): String {
     return description ?: title ?: synthesizeDescription() ?: GENERIC_OBJECT_SCHEMA_DESCRIPTION
@@ -91,7 +87,7 @@ internal class JsonObjectSchema(
 
   /** A description from the structure of a lone `$ref` or combinator, or `null` when too generic to name. */
   private fun synthesizeDescription(): String? {
-    return when (val sole = keywords.singleOrNull { it !is Type }) {
+    return when (val sole = keywords.singleOrNull { (it is Assertion || it is Applicator) && it !is Type }) {
       is Ref -> sole.refShortName()
       is OneOf -> combinatorDescription("one of", sole.branches)
       is AnyOf -> combinatorDescription("any of", sole.branches)
@@ -130,8 +126,7 @@ internal class JsonObjectSchema(
       if (target is JsonObjectSchema && followedTargets.none { it === target }) {
         pending.add(target to followedTargets + target)
       }
-      schema.keywords.filterIsInstance<AllOf>()
-        .flatMap { it.members.filterIsInstance<JsonObjectSchema>() }
+      schema.keyword<AllOf>()?.members.orEmpty().filterIsInstance<JsonObjectSchema>()
         .mapTo(pending) { it to followedTargets }
     }
     return sources
@@ -168,17 +163,19 @@ internal class JsonObjectSchema(
     }.toMap()
 
   /** The values allowed by all of this schema's keywords that pin, or `null` if none of them pins */
-  internal fun pinnedValues(): Set<KsonValue>? =
-    keywords.mapNotNull { it.pinnedValues() }.reduceOrNull { pinned, next -> pinned intersect next }
+  private fun pinnedValues(): Set<KsonValue>? = keywords.mapNotNull { keyword ->
+    when (keyword) {
+      is Const -> setOf(keyword.value)
+      is Enum -> keyword.values.toSet()
+      is Ref -> (keyword.chainEnd() as? JsonObjectSchema)?.pinnedValues()
+      else -> null
+    }
+  }.reduceOrNull { pinned, next -> pinned intersect next }
 
   private fun ownRequiredProperties(): Set<String> =
-    keywords.filterIsInstance<Required>()
-      .firstOrNull()
-      ?.required
-      ?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
+    keyword<Required>()?.required?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
 
-  private fun ownPropertySchemas(): Map<KsonString, Subschema> =
-    keywords.filterIsInstance<Properties>().firstOrNull()?.byName ?: emptyMap()
+  private fun ownPropertySchemas(): Map<KsonString, Subschema> = keyword<Properties>()?.byName ?: emptyMap()
 
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
     validate(ksonValue, messageSink, ValidationContext(sourceContext, propertyName = null))

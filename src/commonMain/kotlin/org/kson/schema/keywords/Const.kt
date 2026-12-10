@@ -5,12 +5,11 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.ValidationContext
 
-internal class Const(private val const: KsonValue) : Assertion {
+/** The `const` keyword: the instance must equal its [value] */
+internal class Const(val value: KsonValue) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
-        if (ksonValue != const) {
-            messageSink.error(ksonValue.location, MessageType.SCHEMA_VALUE_NOT_EQUAL_TO_CONST.create(const.toDisplayString()))
+        if (ksonValue != value) {
+            messageSink.error(ksonValue.location, MessageType.SCHEMA_VALUE_NOT_EQUAL_TO_CONST.create(value.toDisplayString()))
         }
     }
-
-    override fun pinnedValues(): Set<KsonValue> = setOf(const)
 }

@@ -25,8 +25,6 @@ class Ref internal constructor(
     /** The schema at the end of the chain of `$ref`s this one starts, or null when the chain reaches none */
     internal fun chainEnd(): JsonSchema? = (chain as? RefChainEnd.Reached)?.subschema as? JsonSchema
 
-    override fun pinnedValues(): Set<KsonValue>? = (chainEnd() as? JsonObjectSchema)?.pinnedValues()
-
     /**
      * A short name for the referenced schema: its `title`, else the last JSON Pointer token of
      * [reference] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
