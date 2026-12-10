@@ -27,12 +27,15 @@ internal object SchemaInformation{
      * @param documentPointer The pointer through the document's AST to the value being completed
      * @param validSchemas Pre-filtered list of valid schemas at the path
      * @param documentAst Root of the document's AST, or null; when present, filters out already-filled properties
+     * @param editedKey The key the caret is on, offered even though its object has it (`na<caret>me: x` still
+     *   offers `name`); null when the caret isn't on a key
      * @return List of completion items
      */
     fun getCompletions(
         documentPointer: TreePointer<AstNode>,
         validSchemas: List<NavigatedSchema>,
-        documentAst: AstNode?
+        documentAst: AstNode?,
+        editedKey: String?
     ): List<CompletionItem> {
         val allCompletions = extractCompletionsWithNarrowing(validSchemas)
 
@@ -55,8 +58,8 @@ internal object SchemaInformation{
         val currentObject = AstNodeWalker.navigate(documentAst, documentPointer)?.toKsonValueOrNull() as? InternalKsonObject
             ?: return allCompletions
 
-        // Get the set of already-filled property names
-        val filledProperties = currentObject.propertyLookup.keys
+        // Get the set of already-filled property names, except the key being edited
+        val filledProperties = currentObject.propertyLookup.keys - setOfNotNull(editedKey)
 
         // Filter out completions for properties that are already filled
         return allCompletions.filter { completion ->

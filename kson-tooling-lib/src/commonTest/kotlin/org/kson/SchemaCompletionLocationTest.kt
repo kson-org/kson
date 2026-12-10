@@ -1837,6 +1837,40 @@ class SchemaCompletionLocationTest {
         assertTrue("email" !in labels, "Should NOT include 'email' (already filled)")
     }
 
+    private val nameAgeEmailSchema = """
+        { type: object, properties: { name: { type: string }, age: { type: number }, email: { type: string } } }
+    """
+
+    @Test
+    fun testCompletionsAtAKeyIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "na<caret>me: x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsBeforeAKeyIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "<caret>name: x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsAtAQuotedKeyIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "'na<caret>me': x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsAtAKeysCloseQuoteIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "'name<caret>': x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsAtAColonOfferTheValues() {
+        assertCompletionLabels(nameAgeEmailSchema, "name<caret>: x\nage: 1", emptySet())
+    }
+
+    @Test
+    fun testCompletionsAtADroppedKeyOfferEveryKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "{ na<caret>me }", setOf("name", "age", "email"))
+    }
+
     @Test
     fun testFilledSiblingPropertyNotResuggestedInBrokenDocument() {
         // `name:` has no value yet (parse error), but `age` is committed — it must not be re-suggested.

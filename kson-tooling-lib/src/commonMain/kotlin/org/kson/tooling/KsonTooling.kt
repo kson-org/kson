@@ -183,7 +183,11 @@ object KsonTooling {
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
         val validSchemas = resolveSchemas(indexedDocuments, document, pointer, replacing)
 
-        val completions = SchemaInformation.getCompletions(pointer, validSchemas, document.rootAstNode)
+        val editedKey = when (caretSite) {
+            is CaretSite.OnKey -> caretSite.name
+            is CaretSite.OnValue, is CaretSite.InGap -> null
+        }
+        val completions = SchemaInformation.getCompletions(pointer, validSchemas, document.rootAstNode, editedKey)
 
         // A caret resting past the end of a complete, committed value (e.g. `key: 'value'|`) is done
         // choosing a value, so further value suggestions there are noise.  Property suggestions
