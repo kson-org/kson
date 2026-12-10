@@ -34,8 +34,9 @@ class SchemaDocumentIndex(
         fun below(tokens: List<ReferenceToken>) = DocumentPointer(document, path + tokens)
     }
 
-    private val metaSchema =
-        SchemaDocument(KsonDraft7MetaSchema.value, UriReference.parse(KsonDraft7MetaSchema.ID))
+    private val draft: Draft = Draft7
+
+    private val metaSchema = draft.metaSchema
 
     /** The root, the additional documents and the meta-schema */
     private val documents: List<SchemaDocument>
@@ -98,7 +99,7 @@ class SchemaDocumentIndex(
      * of the subschema's [errors][Subschema.errors].
      */
     private fun readSchemaAt(pointer: DocumentPointer): Subschema =
-        Draft7.read(checkNotNull(valueAt(pointer)), LookupAt(pointer))
+        draft.read(checkNotNull(valueAt(pointer)), LookupAt(pointer))
 
     /** The [SchemaLookup] of the schema object at [pointer] */
     private inner class LookupAt(private val pointer: DocumentPointer) : SchemaLookup {
@@ -161,7 +162,7 @@ class SchemaDocumentIndex(
         val followed = mutableListOf<KsonValue>()
         var current = ResolvedRef(value, currentBaseUri)
         while (true) {
-            val ref = Draft7.schemaValue(current.resolvedValue).ref ?: return current
+            val ref = draft.schemaValue(current.resolvedValue).ref ?: return current
             followed.add(current.resolvedValue)
             val target = when (val resolution = resolveRef(ref.value, current.resolvedValueBaseUri)) {
                 is RefResolution.Found -> resolution.target
@@ -244,12 +245,12 @@ class SchemaDocumentIndex(
         /** Makes the value at [pointer] a schema and queues it for reading, unless it is a schema already */
         private fun register(pointer: DocumentPointer) {
             if (pointer in schemas) return
-            schemas[pointer] = Draft7.schemaValue(checkNotNull(valueAt(pointer)))
+            schemas[pointer] = draft.schemaValue(checkNotNull(valueAt(pointer)))
             unread += pointer
             awaitingEnclosingSchema.remove(pointer)?.let(unread::addAll)
             for (enclosing in enclosingPointers(pointer)) {
                 if (enclosing in schemas) continue
-                if (Draft7.schemaValue(checkNotNull(valueAt(enclosing))).id != null) {
+                if (draft.schemaValue(checkNotNull(valueAt(enclosing))).id != null) {
                     awaitingEnclosingSchema.getOrPut(enclosing, ::mutableListOf) += pointer
                 }
             }
@@ -310,6 +311,7 @@ fun ResolvedRef.descend(path: List<KsonValue>): ResolvedRef = path.fold(this) { 
 }
 
 /** The base URI for [schema]'s keywords when [schema] is read under this URI by Draft 7 */
+// schema todo this hardcodes Draft 7 instead of the index's draft
 fun UriReference.withIdOf(schema: KsonValue): UriReference = Draft7.schemaValue(schema).baseUriUnder(this)
 
 /**

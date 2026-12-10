@@ -4,21 +4,11 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType.*
 import org.kson.schema.keywords.*
 import org.kson.schema.keywords.Enum
+import org.kson.uri.UriReference
 import org.kson.value.*
 import org.kson.value.navigation.json_pointer.ReferenceToken
 
-/** A value in a schema document, with the `$id`, `$ref` and subschema paths that apply to it in a draft */
-internal interface SchemaValue {
-    val value: KsonValue
-
-    val id: KsonString?
-
-    val ref: KsonString?
-
-    val subschemaPaths: List<List<ReferenceToken>>
-}
-
-internal object Draft7 {
+internal object Draft7 : Draft {
     /** A schema's keywords and errors come in the order of these readers */
     private val readers: List<KeywordReader> = listOf(
         KeywordReader(::reportNonStringRef),
@@ -62,10 +52,12 @@ internal object Draft7 {
         schema("propertyNames", ::PropertyNames),
     )
 
-    fun schemaValue(value: KsonValue): SchemaValue = Draft7SchemaValue(value)
+    override val metaSchema: SchemaDocument =
+        SchemaDocument(KsonDraft7MetaSchema.value, UriReference.parse(KsonDraft7MetaSchema.ID))
 
-    /** Reads [value] as a subschema, finding its subschemas and `$ref` target through [lookup] */
-    fun read(value: KsonValue, lookup: SchemaLookup): Subschema = when (value) {
+    override fun schemaValue(value: KsonValue): SchemaValue = Draft7SchemaValue(value)
+
+    override fun read(value: KsonValue, lookup: SchemaLookup): Subschema = when (value) {
         is KsonBoolean -> JsonBooleanSchema(value.value)
         is KsonObject -> readObject(value, lookup)
         else -> NotASchema.Unreadable(value)
