@@ -1,6 +1,7 @@
 package org.kson.schema.validators
 
-import org.kson.value.KsonObject
+import org.kson.value.KsonValue
+import org.kson.schema.asObjectInstance
 import org.kson.value.KsonString
 import org.kson.value.KsonObjectProperty
 import org.kson.parser.Location
@@ -8,7 +9,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonBooleanSchema
 import org.kson.schema.JsonObjectSchema
-import org.kson.schema.JsonObjectValidator
+import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.JsonSchema
 import org.kson.schema.NotASchema
 import org.kson.schema.Subschema
@@ -21,9 +22,10 @@ internal data class CompiledPatternSchema(val regex: Regex, val schema: Subschem
 internal class PropertiesValidator(internal val propertySchemas: Map<KsonString, Subschema>?,
                           private val compiledPatterns: List<CompiledPatternSchema>?,
                           private val additionalPropertiesValidator: AdditionalPropertiesValidator?)
-    : JsonObjectValidator() {
+    : JsonSchemaValidator {
 
-    override fun validateObject(node: KsonObject, messageSink: MessageSink, sourceContext: SourceContext) {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
+        val node = ksonValue.asObjectInstance() ?: return
         val objectProperties = node.propertyLookup
         val seenKeys = mutableSetOf<String>()
 
@@ -32,8 +34,8 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
             objectProperties[key.value]?.let { objectProperty ->
                 when (schema) {
                     is JsonObjectSchema ->
-                        schema.validate(objectProperty, messageSink, ValidationContext(sourceContext, key.value))
-                    is JsonBooleanSchema -> schema.validate(objectProperty, messageSink, sourceContext)
+                        schema.validate(objectProperty, messageSink, ValidationContext(context.sourceContext, key.value))
+                    is JsonBooleanSchema -> schema.validate(objectProperty, messageSink, context.sourceContext)
                     is NotASchema -> Unit
                 }
             }
@@ -43,7 +45,7 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
         // Then validate pattern properties - need to check ALL patterns for each property
         compiledPatterns?.let { patterns ->
             objectProperties.forEach { (propertyName, propertyValue) ->
-                if (validatePatternMatches(propertyName, propertyValue, patterns, messageSink, sourceContext)) {
+                if (validatePatternMatches(propertyName, propertyValue, patterns, messageSink, context.sourceContext)) {
                     seenKeys.add(propertyName)
                 }
             }
@@ -51,7 +53,7 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
 
         // Finally, validate additional properties
         val remainingProperties = node.propertyMap.filter { !seenKeys.contains(it.key) }
-        additionalPropertiesValidator?.validateProperties(remainingProperties, node.location, messageSink, sourceContext)
+        additionalPropertiesValidator?.validateProperties(remainingProperties, node.location, messageSink, context.sourceContext)
     }
 
     private fun validatePatternMatches(

@@ -1,15 +1,17 @@
 package org.kson.schema.validators
 
-import org.kson.value.KsonObject
+import org.kson.value.KsonValue
+import org.kson.schema.asObjectInstance
 import org.kson.parser.MessageSink
-import org.kson.schema.JsonObjectValidator
+import org.kson.schema.JsonSchemaValidator
+import org.kson.schema.ValidationContext
 import org.kson.schema.JsonSchema
-import org.kson.validation.SourceContext
 
-internal class PropertyNamesValidator(private val propertyNamesSchema: JsonSchema) : JsonObjectValidator() {
-    override fun validateObject(node: KsonObject, messageSink: MessageSink, sourceContext: SourceContext) {
+internal class PropertyNamesValidator(private val propertyNamesSchema: JsonSchema) : JsonSchemaValidator {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
+        val node = ksonValue.asObjectInstance() ?: return
         node.propertyMap.forEach { (_, property) ->
-            propertyNamesSchema.validate(property.propName, messageSink, sourceContext)
+            propertyNamesSchema.validate(property.propName, messageSink, context.sourceContext)
         }
     }
 }

@@ -1,13 +1,15 @@
 package org.kson.schema.validators
 
-import org.kson.value.KsonObject
+import org.kson.value.KsonValue
+import org.kson.schema.asObjectInstance
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.schema.JsonObjectValidator
-import org.kson.validation.SourceContext
+import org.kson.schema.JsonSchemaValidator
+import org.kson.schema.ValidationContext
 
-internal class MaxPropertiesValidator(private val maxProperties: Long) : JsonObjectValidator() {
-    override fun validateObject(node: KsonObject, messageSink: MessageSink, sourceContext: SourceContext) {
+internal class MaxPropertiesValidator(private val maxProperties: Long) : JsonSchemaValidator {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
+        val node = ksonValue.asObjectInstance() ?: return
         val actualNumProperties = node.propertyMap.size
         if (actualNumProperties > maxProperties) {
             messageSink.error(
