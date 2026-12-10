@@ -693,4 +693,46 @@ class SchemaInfoLocationTest {
             assertEquals("The a property\n\n", getInfoAtCaret(describedPropertiesSchema, documentWithCaret), placement)
         }
     }
+
+    private val punctuationSchema = """
+    {
+      "description": "The document",
+      "properties": {
+        "": { "description": "The empty key" },
+        "name": { "description": "The name" },
+        "tags": { "description": "The tags", "items": { "description": "A tag" } },
+        "obj": { "description": "The obj object", "properties": { "b": { "description": "The b property" } } }
+      }
+    }
+    """.trimIndent()
+
+    @Test
+    fun testGetSchemaInfoAtLocation_atPunctuation() {
+        for ((placement, documentWithCaret, expected) in listOf(
+            Triple("touching a colon", "name<caret>: x", "The name"),
+            Triple("right after a colon", "name:<caret> x", "The name"),
+            Triple("before a key's open quote", "<caret>\"name\": x", "The name"),
+            Triple("before a key's close quote", "\"name<caret>\": x", "The name"),
+            Triple("after a stray empty string", "{ \"\"<caret> }", "The empty key"),
+            Triple("inside an empty key", "\"<caret>\": x", "The empty key"),
+            Triple("on an opening bracket", "tags: <caret>[red]", "The tags"),
+            Triple("just inside an opening bracket", "tags: [<caret> red]", "The tags"),
+            Triple("just inside an opening brace", "obj: {<caret> b: x}", "The obj object"),
+            Triple("on the root's opening brace", "<caret>{name: x}", "The document"),
+            Triple("on a list dash", "tags:\n  <caret>- red", "The tags"),
+            Triple("right after a list dash", "tags:\n  -<caret> red", "The tags"),
+            Triple("on a closer touching an item", "tags: [red<caret>]", "A tag"),
+            Triple("on a closer after whitespace", "tags: [red <caret>]", "The tags"),
+            Triple("on a closer after a comma", "tags: [red, <caret>]", "The tags"),
+            Triple("on a brace after whitespace", "obj: {b: x <caret>}", "The obj object"),
+            Triple("on an angle closer touching an item", "tags: <- red - blue<caret>>", "A tag"),
+            Triple("on an end-dot touching a value", "obj:\n  b: x<caret>.\nname: y", "The b property"),
+            Triple("right after an end-dot", "obj:\n  b: x.<caret>\nname: y", null),
+            Triple("on an end-dash touching an item", "tags:\n  - red\n  - blue<caret>=\nname: y", "A tag"),
+            Triple("right after an end-dash", "tags:\n  - red\n  - blue=<caret>\nname: y", null),
+            Triple("on an embed's opening delimiter", "name: <caret>%sql\nselect 1\n%%", "The name")
+        )) {
+            assertEquals(expected?.let { "$it\n\n" }, getInfoAtCaret(punctuationSchema, documentWithCaret), placement)
+        }
+    }
 }

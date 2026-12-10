@@ -125,7 +125,7 @@ internal class SchemaNavigator(
      * read in tells which it is (see [arrayIndex]).  The node reached at each level is converted with
      * [toKsonValueOrNull] to narrow by, so whatever did parse in a broken document still narrows.
      *
-     * @param documentPointer Pointer through the document's AST (e.g. from [KsonValuePathBuilder])
+     * @param documentPointer Pointer through the document's AST (e.g. from [CaretSite])
      * @param documentAst Root of the document's AST, walked along [documentPointer]
      * @return List of [NavigatedSchema] containing all sub-schemas at that location (empty if not found)
      */

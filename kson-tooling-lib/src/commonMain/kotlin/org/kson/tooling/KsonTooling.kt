@@ -3,8 +3,6 @@
 
 package org.kson.tooling
 
-import org.kson.tooling.navigation.CaretPath
-import org.kson.tooling.navigation.KsonValuePathBuilder
 import org.kson.tooling.navigation.NavigatedSchema
 import org.kson.tooling.navigation.SchemaInformation
 import org.kson.tooling.navigation.SchemaNavigator
@@ -17,6 +15,8 @@ import org.kson.schema.RefResolution
 import org.kson.schema.ResolvedRef
 import org.kson.schema.SchemaDocument
 import org.kson.schema.descend
+import org.kson.tooling.navigation.CaretSite
+import org.kson.tooling.navigation.isAtOrAfter
 import org.kson.validation.SourceContext
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonString
@@ -60,7 +60,7 @@ object KsonTooling {
         column: Int
     ): String? {
         val parsedSchema = schema.partialKsonValue ?: return null
-        val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return null
+        val documentPointer = CaretSite.at(document, Coordinates(line, column))?.on ?: return null
         val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
 
         val schemaInfos = validSchemas.mapNotNull { ref ->
@@ -93,7 +93,7 @@ object KsonTooling {
         column: Int
     ): List<Range> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
-        val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return emptyList()
+        val documentPointer = CaretSite.at(document, Coordinates(line, column))?.on ?: return emptyList()
         val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
 
         val definitions = validSchemas.filterNot { it.resolvedValue is KsonBoolean }.ifEmpty { validSchemas }
@@ -126,7 +126,10 @@ object KsonTooling {
     ): List<Range> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val schemaAst = schema.rootAstNode ?: return emptyList()
-        val documentPointer = KsonValuePathBuilder(schema, Coordinates(line, column)).buildTreePointerToPosition() ?: return emptyList()
+        val documentPointer = when (val site = CaretSite.at(schema, Coordinates(line, column))) {
+            is CaretSite.OnValue -> site.pointer
+            is CaretSite.OnKey, is CaretSite.InGap, null -> return emptyList()
+        }
 
         // Return early if we are not in a $ref string
         if( documentPointer.pointer.tokens.lastOrNull() != $$"$ref") { return emptyList() }
@@ -175,36 +178,41 @@ object KsonTooling {
     ): List<CompletionItem> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val caret = Coordinates(line, column)
-        val caretPath = KsonValuePathBuilder(document, caret).buildCaretPath(includePropertyKeys = false) ?: return emptyList()
+        val caretSite = CaretSite.at(document, caret) ?: return emptyList()
+        val (pointer, replacing) = caretSite.editing
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
-        val validSchemas = resolveSchemas(indexedDocuments, document, caretPath.pointer, caretPath.placeholderLocation)
+        val validSchemas = resolveSchemas(indexedDocuments, document, pointer, replacing)
 
-        val completions = SchemaInformation.getCompletions(caretPath.pointer, validSchemas, document.rootAstNode)
+        val editedKey = when (caretSite) {
+            is CaretSite.OnKey -> caretSite.name
+            is CaretSite.OnValue, is CaretSite.InGap -> null
+        }
+        val completions = SchemaInformation.getCompletions(pointer, validSchemas, document.rootAstNode, editedKey)
 
         // A caret resting past the end of a complete, committed value (e.g. `key: 'value'|`) is done
         // choosing a value, so further value suggestions there are noise.  Property suggestions
         // (filling out an object) and value suggestions for an empty or still-being-edited slot
         // (including the caret between a string's quotes) are left untouched.
-        val offered = if (caretIsPastCommittedValue(document, caretPath)) {
+        val offered = if (caretIsPastCommittedValue(document, caretSite.editing, caret)) {
             completions.filterNot { it.kind == CompletionKind.VALUE }
         } else {
             completions
         }
-        return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, indexedDocuments)
+        return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, pointer, indexedDocuments)
     }
 
     /**
-     * True when the caret rests past a complete, committed scalar value at the completion target —
-     * the `key: 'value'|` position.  [CaretPath.caretPastValueToken] (computed by the path builder
-     * from the value's trailing source token) marks that the caret has moved beyond the value's
-     * closing token rather than still sitting inside it (e.g. between a string's quotes), and implies
-     * a value-authoring context.  We additionally require a parseable committed value at the pointer,
-     * so an unparseable or not-yet-committed value is never treated as finished.
+     * Whether the caret is past the end of the text [editing] replaces, at a value that parses:
+     * - `key: 'value'<caret>` is (the replaced text is `value`, inside the quotes)
+     * - `key: 'val<caret>ue'` and `key: value<caret>` aren't: the caret is still in or at the end of that text
+     * - `key: <caret>` isn't: it replaces nothing
+     * (A value in error never counts, so a broken value is never treated as finished.)
      */
-    private fun caretIsPastCommittedValue(document: ToolingDocument, caretPath: CaretPath): Boolean {
-        if (!caretPath.caretPastValueToken) return false
-        val documentAst = document.rootAstNode ?: return false
-        return AstNodeWalker.navigate(documentAst, caretPath.pointer)?.toKsonValueOrNull() != null
+    private fun caretIsPastCommittedValue(document: ToolingDocument, editing: CaretSite.Editing, caret: Coordinates): Boolean {
+        val root = document.rootAstNode ?: return false
+        val replacing = editing.replacing ?: return false
+        if (replacing.end.isAtOrAfter(caret)) return false
+        return AstNodeWalker.navigate(root, editing.pointer)?.toKsonValueOrNull() != null
     }
 
     /**
