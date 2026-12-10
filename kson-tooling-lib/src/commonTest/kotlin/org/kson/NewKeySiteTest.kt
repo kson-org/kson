@@ -4,7 +4,7 @@ import org.kson.parser.Coordinates
 import org.kson.tooling.KsonTooling.parse
 import org.kson.tooling.NewKeySite
 import org.kson.tooling.Range
-import org.kson.tooling.navigation.KsonValuePathBuilder
+import org.kson.tooling.navigation.CaretSite
 import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.walker.TreePointer
 import kotlin.test.Test
@@ -22,7 +22,7 @@ class NewKeySiteTest {
         val beforeCaret = documentWithCaret.take(caretIndex)
         val caret = Coordinates(beforeCaret.count { it == '\n' }, caretIndex - (beforeCaret.lastIndexOf('\n') + 1))
         val document = parse(documentWithCaret.replace("<caret>", ""))
-        val objectPointer = KsonValuePathBuilder(document, caret).buildCaretPath()!!.pointer
+        val objectPointer = CaretSite.at(document, caret)!!.editing.pointer
         return NewKeySite.at(document, caret, objectPointer)
     }
 
