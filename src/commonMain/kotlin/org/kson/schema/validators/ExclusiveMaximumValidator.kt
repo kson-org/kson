@@ -7,7 +7,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.ValidationContext
 
-internal class ExclusiveMaximumValidator(private val exclusiveMaximum: Double) : JsonSchemaValidator {
+internal class ExclusiveMaximumValidator(private val exclusiveMaximum: Double) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val node = ksonValue as? KsonNumber ?: return
         val number = node.value.asDouble

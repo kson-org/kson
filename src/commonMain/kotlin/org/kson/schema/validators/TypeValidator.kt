@@ -8,7 +8,7 @@ import org.kson.schema.asSchemaInteger
 import org.kson.value.*
 
 /** The `type` keyword: the instance must be of one of its [allowedTypes] */
-internal class TypeValidator(private val allowedTypes: List<String>) : JsonSchemaValidator {
+internal class TypeValidator(private val allowedTypes: List<String>) : Assertion {
   /**
    * Reports [ksonValue] to [messageSink] if it has none of the allowed types, naming the property [context] gives,
    * if any.

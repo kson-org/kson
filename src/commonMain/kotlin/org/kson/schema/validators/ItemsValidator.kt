@@ -4,7 +4,6 @@ import org.kson.value.KsonValue
 import org.kson.value.KsonList
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.ValidationContext
 import org.kson.schema.JsonBooleanSchema
 import org.kson.schema.JsonSchema
@@ -18,7 +17,7 @@ import org.kson.schema.JsonSchema
 internal class ItemsValidator(
     val schema: JsonSchema,
     private val prefixItems: PrefixItemsValidator?
-) : JsonSchemaValidator {
+) : Applicator {
     private val prefixLength: Int = prefixItems?.schemas?.size ?: 0
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {

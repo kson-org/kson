@@ -3,14 +3,18 @@ package org.kson.schema.validators
 import org.kson.value.KsonValue
 import org.kson.parser.MessageSink
 import org.kson.schema.JsonSchema
-import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.ValidationContext
 import org.kson.schema.isValid
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
-internal class IfValidator(private val ifSchema: JsonSchema, private val thenSchema: JsonSchema?, private val elseSchema: JsonSchema?) :
-    JsonSchemaValidator {
+/**
+ * The `if` keyword with the `then` and `else` beside it, which have no effect without it: [then] applies to an
+ * instance that is valid by [condition], and [else] to one that is not.  [condition] itself constrains nothing.
+ */
+class IfValidator internal constructor(val condition: JsonSchema, val then: JsonSchema?, val `else`: JsonSchema?) :
+    Applicator {
+
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         branchToApply(ksonValue, context.sourceContext)?.validate(ksonValue, messageSink, context.sourceContext)
     }
@@ -23,7 +27,7 @@ internal class IfValidator(private val ifSchema: JsonSchema, private val thenSch
 
     /** The `then` if [ksonValue] satisfies the `if`, otherwise the `else`. */
     private fun fullValidationBranch(ksonValue: KsonValue, sourceContext: SourceContext): JsonSchema? =
-        if (ifHolds(ksonValue, sourceContext)) thenSchema else elseSchema
+        if (ifHolds(ksonValue, sourceContext)) then else `else`
 
     /**
      * As [fullValidationBranch], except where the `if` holds only because partial validation skips constraints
@@ -31,12 +35,12 @@ internal class IfValidator(private val ifSchema: JsonSchema, private val thenSch
      * `else`, as under full validation, provided the `else` accepts it or is missing.
      */
     private fun partialValidationBranch(ksonValue: KsonValue, sourceContext: SourceContext): JsonSchema? = when {
-        !ifHolds(ksonValue, sourceContext) -> elseSchema
-        ifHolds(ksonValue, sourceContext.copy(mode = ValidationMode.FULL)) -> thenSchema
-        elseSchema?.isValid(ksonValue, MessageSink(), sourceContext) != false -> elseSchema
-        else -> thenSchema
+        !ifHolds(ksonValue, sourceContext) -> `else`
+        ifHolds(ksonValue, sourceContext.copy(mode = ValidationMode.FULL)) -> then
+        `else`?.isValid(ksonValue, MessageSink(), sourceContext) != false -> `else`
+        else -> then
     }
 
     private fun ifHolds(ksonValue: KsonValue, sourceContext: SourceContext): Boolean =
-        ifSchema.isValid(ksonValue, MessageSink(), sourceContext)
+        condition.isValid(ksonValue, MessageSink(), sourceContext)
 }

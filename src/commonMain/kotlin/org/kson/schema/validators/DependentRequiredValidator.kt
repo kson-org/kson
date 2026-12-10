@@ -13,7 +13,7 @@ import org.kson.validation.ValidationMode
  * The `dependentRequired` keyword: an object that has a property named in [byProperty] must also have the properties
  * listed under that name.
  */
-internal class DependentRequiredValidator(val byProperty: Map<String, Set<KsonString>>) : JsonSchemaValidator {
+internal class DependentRequiredValidator(val byProperty: Map<String, Set<KsonString>>) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val node = ksonValue.asObjectInstance() ?: return
         // a not-yet-typed required dependency is mere incompleteness, never a contradiction

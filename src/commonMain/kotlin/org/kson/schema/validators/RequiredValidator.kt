@@ -9,7 +9,7 @@ import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.ValidationContext
 import org.kson.validation.ValidationMode
 
-internal class RequiredValidator(internal val required: List<KsonString>) : JsonSchemaValidator {
+internal class RequiredValidator(internal val required: List<KsonString>) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val node = ksonValue.asObjectInstance() ?: return
         // a not-yet-typed required property is mere incompleteness, never a contradiction

@@ -6,7 +6,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.ValidationContext
 
-internal class ConstValidator(private val const: KsonValue) : JsonSchemaValidator {
+internal class ConstValidator(private val const: KsonValue) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         if (ksonValue != const) {
             messageSink.error(ksonValue.location, MessageType.SCHEMA_VALUE_NOT_EQUAL_TO_CONST.create(const.toDisplayString()))

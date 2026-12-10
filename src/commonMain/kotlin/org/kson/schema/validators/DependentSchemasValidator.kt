@@ -4,7 +4,6 @@ import org.kson.value.KsonValue
 import org.kson.schema.asObjectInstance
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.ValidationContext
 import org.kson.schema.JsonSchema
 
@@ -12,7 +11,8 @@ import org.kson.schema.JsonSchema
  * The `dependentSchemas` keyword: an object that has a property named in [byProperty] must also be valid by the schema
  * under that name.
  */
-internal class DependentSchemasValidator(val byProperty: Map<String, JsonSchema>) : JsonSchemaValidator {
+internal class DependentSchemasValidator(val byProperty: Map<String, JsonSchema>) : Applicator {
+
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val node = ksonValue.asObjectInstance() ?: return
         val properties = node.propertyMap

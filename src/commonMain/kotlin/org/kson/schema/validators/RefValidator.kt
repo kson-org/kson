@@ -12,13 +12,13 @@ import org.kson.value.navigation.json_pointer.fragmentPointer
 /**
  * Validator for JSON Schema `$ref` references
  *
- * @param ref the `$ref`'s value
- * @param target the subschema [ref] names
+ * @param reference the `$ref`'s value
+ * @param target the subschema [reference] names
  */
-internal class RefValidator(
-    private val ref: KsonString,
+class RefValidator internal constructor(
+    private val reference: KsonString,
     private val target: Lazy<Subschema>
-) : JsonSchemaValidator {
+) : Applicator {
     // the whole chain is followed at once: following it hop by hop would never notice a cycle
     private val chain: RefChainEnd by lazy { followRefs(target.value) }
 
@@ -29,9 +29,9 @@ internal class RefValidator(
 
     /**
      * A short name for the referenced schema: its `title`, else the last JSON Pointer token of
-     * [ref] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
+     * [reference] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
      */
-    fun refShortName(): String? = (chainEnd() as? JsonObjectSchema)?.title ?: pointerTail(ref.value)
+    internal fun refShortName(): String? = (chainEnd() as? JsonObjectSchema)?.title ?: pointerTail(reference.value)
 
     /** Validates [ksonValue] against the schema this `$ref` leads to, or reports why it leads to none */
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
@@ -40,7 +40,8 @@ internal class RefValidator(
                 is JsonSchema -> end.validate(ksonValue, messageSink, context.sourceContext)
                 is NotASchema -> end.errors.forEach { messageSink.error(it.location, it.message) }
             }
-            is RefChainEnd.Cycle -> messageSink.error(chain.ref.location, SCHEMA_REF_CYCLE.create(chain.ref.value))
+            is RefChainEnd.Cycle ->
+                messageSink.error(chain.reference.location, SCHEMA_REF_CYCLE.create(chain.reference.value))
         }
     }
 
@@ -55,7 +56,7 @@ internal class RefValidator(
             val refKeyword = (current as? JsonObjectSchema)?.ref ?: return RefChainEnd.Reached(current)
             followed.add(current)
             val target = refKeyword.target.value
-            if (followed.any { it === target }) return RefChainEnd.Cycle(refKeyword.ref)
+            if (followed.any { it === target }) return RefChainEnd.Cycle(refKeyword.reference)
             current = target
         }
     }
@@ -65,8 +66,8 @@ internal class RefValidator(
         /** The chain ends at [subschema], which has no `$ref` to follow */
         data class Reached(val subschema: Subschema) : RefChainEnd
 
-        /** The chain leads back to a schema in it at the `$ref` whose value is [ref] */
-        data class Cycle(val ref: KsonString) : RefChainEnd
+        /** The chain leads back to a schema in it at the `$ref` whose value is [reference] */
+        data class Cycle(val reference: KsonString) : RefChainEnd
     }
 }
 
