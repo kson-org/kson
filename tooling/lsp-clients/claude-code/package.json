@@ -1,0 +1,20 @@
+{
+  "name": "@kson/claude-code-plugin",
+  "private": true,
+  "description": "Claude Code plugin with diagnostics from the KSON language server",
+  "type": "module",
+  "scripts": {
+    "build": "tsx esbuild.ts",
+    "test": "pnpm run build && mocha"
+  },
+  "dependencies": {
+    "kson-language-server": "link:../../language-server-protocol",
+    "vscode-languageserver": "^10.1.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "mocha": "^11.8.0",
+    "tsx": "^4.23.15",
+    "vscode-languageserver-protocol": "^3.18.4"
+  }
+}
