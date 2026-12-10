@@ -1025,4 +1025,178 @@ class CaretSiteTest {
             expectedReplacingText = null
         )
     }
+
+    /**
+     * Asserts that the [CaretSite] at the <caret> marker in [documentWithCaret] is a [T]
+     */
+    private inline fun <reified T : CaretSite> assertCaseAtCaret(documentWithCaret: String) {
+        assertIs<T>(caretSiteAt(documentWithCaret), documentWithCaret)
+    }
+
+    @Test
+    fun testCase_valueStart() {
+        assertCaseAtCaret<CaretSite.InGap>("name:<caret> John")
+        assertCaseAtCaret<CaretSite.OnValue>("name: <caret>John")
+    }
+
+    @Test
+    fun testCase_valueEnd() {
+        assertCaseAtCaret<CaretSite.OnValue>("name: John<caret>")
+        assertCaseAtCaret<CaretSite.InGap>("name: John <caret>")
+    }
+
+    @Test
+    fun testCase_quotedValueStart() {
+        // The open quote is not on the value yet: its node is the object, so the colon rule wins
+        assertCaseAtCaret<CaretSite.InGap>("name: <caret>\"John\"")
+        assertCaseAtCaret<CaretSite.OnValue>("name: \"<caret>John\"")
+    }
+
+    @Test
+    fun testCase_quotedValueEnd() {
+        assertCaseAtCaret<CaretSite.OnValue>("name: \"John\"<caret>")
+        assertCaseAtCaret<CaretSite.InGap>("name: \"John\" <caret>")
+    }
+
+    @Test
+    fun testCase_valueBeforeCloser() {
+        assertCaseAtCaret<CaretSite.OnValue>("tags: [red<caret>]")
+        assertCaseAtCaret<CaretSite.InGap>("tags: [red]<caret>")
+    }
+
+    @Test
+    fun testCase_valueAfterOpener() {
+        assertCaseAtCaret<CaretSite.InGap>("tags: <caret>[red]")
+        assertCaseAtCaret<CaretSite.OnValue>("tags: [<caret>red]")
+    }
+
+    @Test
+    fun testCase_valueBeforeEndDot() {
+        assertCaseAtCaret<CaretSite.OnValue>("a: x<caret>.")
+        assertCaseAtCaret<CaretSite.InGap>("a: x.<caret>")
+    }
+
+    @Test
+    fun testCase_valueBeforeEndDash() {
+        assertCaseAtCaret<CaretSite.OnValue>(
+            """
+            a:
+              - x<caret>
+              =
+            b: 1
+            """.trimIndent()
+        )
+        assertCaseAtCaret<CaretSite.InGap>(
+            """
+            a:
+              - x
+              =<caret>
+            b: 1
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testCase_embed() {
+        // An embed's delimiters are part of the value
+        assertCaseAtCaret<CaretSite.InGap>("a:<caret> %%\nx\n%%")
+        assertCaseAtCaret<CaretSite.OnValue>("a: <caret>%%\nx\n%%")
+        assertCaseAtCaret<CaretSite.OnValue>("a: %%\nx\n%%<caret>")
+        assertCaseAtCaret<CaretSite.InGap>("a: %%\nx\n%% <caret>")
+    }
+
+    @Test
+    fun testCase_dashListItem() {
+        assertCaseAtCaret<CaretSite.InGap>(
+            """
+            items:
+              -<caret> one
+            """.trimIndent()
+        )
+        assertCaseAtCaret<CaretSite.OnValue>(
+            """
+            items:
+              - <caret>one
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testCase_emptyDashListItem() {
+        // At the end of the document, a caret at the dash is on the empty item; with an item after it, it's on the
+        // list.  Settled with the list-items change.
+        assertCaseAtCaret<CaretSite.OnValue>(
+            """
+            items:
+              - one
+              -<caret>
+            """.trimIndent()
+        )
+        assertCaseAtCaret<CaretSite.InGap>(
+            """
+            items:
+              - one
+              -<caret>
+              - two
+            """.trimIndent()
+        )
+        assertCaseAtCaret<CaretSite.InGap>(
+            """
+            items:
+              - one
+              - <caret>
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testCase_beforeFirstToken() {
+        assertCaseAtCaret<CaretSite.InGap>("<caret>  a: 1")
+        assertCaseAtCaret<CaretSite.OnKey>("  <caret>a: 1")
+    }
+
+    @Test
+    fun testCase_keyStart() {
+        assertCaseAtCaret<CaretSite.InGap>("{<caret> name: x}")
+        assertCaseAtCaret<CaretSite.OnKey>("{ <caret>name: x}")
+    }
+
+    @Test
+    fun testCase_keyEnd() {
+        assertCaseAtCaret<CaretSite.OnKey>("nam<caret>e: x")
+        assertCaseAtCaret<CaretSite.InGap>("name<caret>: x")
+    }
+
+    @Test
+    fun testCase_quotedKey() {
+        assertCaseAtCaret<CaretSite.OnKey>("<caret>\"name\": x")
+        assertCaseAtCaret<CaretSite.OnKey>("\"name<caret>\": x")
+        assertCaseAtCaret<CaretSite.InGap>("\"name\"<caret>: x")
+    }
+
+    @Test
+    fun testCase_droppedKey() {
+        // The parser drops a key with no value, but the caret is still at a key
+        assertCaseAtCaret<CaretSite.OnKey>("{ name<caret> }")
+        assertCaseAtCaret<CaretSite.OnKey>("{na<caret>me: }")
+        assertCaseAtCaret<CaretSite.InGap>("{ name <caret>}")
+    }
+
+    @Test
+    fun testCase_valueThenKey() {
+        assertCaseAtCaret<CaretSite.OnValue>("{a: x<caret>,b: y}")
+        assertCaseAtCaret<CaretSite.OnKey>("{a: x,<caret>b: y}")
+    }
+
+    @Test
+    fun testCase_outsideTree() {
+        assertCaseAtCaret<CaretSite.OnValue>("a: 1<caret>\nco")
+        assertCaseAtCaret<CaretSite.InGap>("a: 1\nco<caret>")
+    }
+
+    @Test
+    fun testCase_blankDocumentAndComment() {
+        assertCaseAtCaret<CaretSite.InGap>("<caret>")
+        assertCaseAtCaret<CaretSite.InGap>("a: x # com<caret>ment")
+    }
 }

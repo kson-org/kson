@@ -24,7 +24,10 @@ import org.kson.walker.navigateToLocationWithPointer
  *     - `name: <caret>` and `}<caret>` → null
  * - [editing]: see [Editing]; every caret is editing something
  */
-internal data class CaretSite(val on: TreePointer<AstNode>?, val editing: Editing) {
+internal sealed interface CaretSite {
+    val on: TreePointer<AstNode>?
+    val editing: Editing
+
     /**
      * What the caret is editing: the value being written, and the text an edit there replaces
      * - `name: Jo<caret>hn`: [pointer] `/name`, [replacing] `John`
@@ -37,6 +40,49 @@ internal data class CaretSite(val on: TreePointer<AstNode>?, val editing: Editin
      */
     data class Editing(val pointer: TreePointer<AstNode>, val replacing: Location?)
 
+    /**
+     * The caret is at a value that has no children, such as a string, a number or an embed, so it's on that value and
+     * editing it
+     * - `name: Jo<caret>hn`: on `/name`, editing `/name`, replacing `John`
+     * - `name: "John"<caret>`: the same, replacing `John` without its quotes
+     * - `tags: [red<caret>]`: on `/tags/0`, editing `/tags/0`, replacing `red`
+     *
+     * @property pointer The value the caret is at
+     * @property location The value's text: a string excludes its quotes, an embed includes its delimiters
+     */
+    data class OnValue(val pointer: TreePointer<AstNode>, val location: Location) : CaretSite {
+        override val on: TreePointer<AstNode> get() = pointer
+        override val editing: Editing get() = Editing(pointer, location)
+    }
+
+    /**
+     * The caret is at a key, so it's on the key's property and editing the object the key is written into
+     * - `na<caret>me: x`: on `/name`, editing the root object, replacing nothing
+     * - `"name<caret>": x`: the same, from the key's text or either quote
+     * - `{ name<caret> }`: the same, though the parser dropped the key because it has no value
+     *
+     * @property objectPointer The object the key is in
+     * @property name The key's name, with escapes decoded
+     */
+    data class OnKey(val objectPointer: TreePointer<AstNode>, val name: String) : CaretSite {
+        override val on: TreePointer<AstNode> get() = objectPointer.child(name)
+        override val editing: Editing get() = Editing(objectPointer, null)
+    }
+
+    /**
+     * The caret is at neither a value nor a key: it's at whitespace, punctuation, a comment, or after a token the
+     * parser dropped
+     * - `name: <caret>`: on nothing, editing `/name`
+     * - `{a: 1, <caret>}`: on nothing, editing the object
+     * - `a: 1⏎co<caret>`: on nothing (the parser dropped `co`), editing the root object
+     * - `name<caret>: x`: on `/name` (the colon belongs to it), editing `/name`
+     * - `tags: <caret>[red]`: on `/tags` (the `[` belongs to it), editing `/tags`
+     *
+     * An edit at these carets replaces nothing, except after an empty list item's dash, where it replaces the item:
+     * - `items:⏎  - <caret>`: on nothing, editing `/items/0`, replacing `- `
+     */
+    data class InGap(override val on: TreePointer<AstNode>?, override val editing: Editing) : CaretSite
+
     companion object {
         /**
          * The site of [caret] in [document], or null when [document] has text but none of it parses, so there's no tree
@@ -46,7 +92,7 @@ internal data class CaretSite(val on: TreePointer<AstNode>?, val editing: Editin
          */
         fun at(document: ToolingDocument, caret: Coordinates): CaretSite? {
             val rootNode = document.rootAstNode
-                ?: return if (document.content.isBlank()) CaretSite(null, EDITING_ROOT) else null
+                ?: return if (document.content.isBlank()) InGap(null, EDITING_ROOT) else null
             return CaretSiteResolver(document, rootNode, caret).resolve()
         }
     }
@@ -57,10 +103,11 @@ internal data class CaretSite(val on: TreePointer<AstNode>?, val editing: Editin
  *
  * The caret's token is the last token that starts at or before the caret, not counting commas.  What [resolve]
  * returns depends on that token:
- * - no token at or before the caret: [EDITING_ROOT], `<caret>a: 1`
- * - the caret's token is outside the tree (the parser dropped it): [editingOutsideTree], `a: 1⏎co<caret>`
+ * - no token at or before the caret: [CaretSite.InGap] with [EDITING_ROOT], `<caret>a: 1`
+ * - the caret's token is outside the tree (the parser dropped it): [CaretSite.InGap] with [editingOutsideTree],
+ *   `a: 1⏎co<caret>`
  * - the caret is at its token (inside it or next to it, see [isCaretAtToken]): [siteAtToken], `a: Jo<caret>hn`
- * - the caret is after its token: [editingAfterToken], `a: <caret>`
+ * - the caret is after its token: [CaretSite.InGap] with [editingAfterToken], `a: <caret>`
  */
 private class CaretSiteResolver(val document: ToolingDocument, val rootNode: AstNode, val caret: Coordinates) {
     /**
@@ -73,29 +120,39 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
         .filter { it.tokenType != TokenType.COMMA }
 
     fun resolve(): CaretSite {
-        val token = tokensUpToCaret.lastOrNull() ?: return CaretSite(null, EDITING_ROOT)
+        val token = tokensUpToCaret.lastOrNull() ?: return CaretSite.InGap(null, EDITING_ROOT)
         val caretIsAtToken = isCaretAtToken(token)
-        val node = nodeOfToken(token, caretIsAtToken) ?: return CaretSite(null, editingOutsideTree())
-        return if (caretIsAtToken) siteAtToken(token, node) else CaretSite(null, editingAfterToken(token, node))
+        val node = nodeOfToken(token, caretIsAtToken) ?: return CaretSite.InGap(null, editingOutsideTree())
+        return if (caretIsAtToken) siteAtToken(token, node) else CaretSite.InGap(null, editingAfterToken(token, node))
     }
 
     /**
      * The site when the caret is at [token], whose node is [node]
-     * - at a colon, or at the token right after one when [node] holds the colon: on the property, editing it (a colon
-     *   has no node of its own)
+     * - at a colon, or at the token right after one when [node] holds the colon: [CaretSite.InGap], on the property,
+     *   editing it (a colon has no node of its own)
      *     - `a<caret>: 1`, `a:<caret> 1`
      *     - `{a: <caret>}`: the `}` stands where the missing value goes
-     * - at a key: on the property, editing the object, `na<caret>me: 1` (a key has no node of its own)
-     * - at anything else: on [node], editing it ([editingAt])
+     * - at a key: [CaretSite.OnKey], on the property, editing the object (a key has no node of its own)
+     *     - `na<caret>me: 1`
+     * - at a value with no children: [CaretSite.OnValue], on [node], editing it and replacing its text
      *     - `a: Jo<caret>hn`
+     * - at anything else: [CaretSite.InGap], on [node], editing it and replacing nothing
      *     - `a: <caret>{b: 1}`: on the inner object, which is `/a` (the colon is outside it)
      */
     private fun siteAtToken(token: Token, node: TreeNavigationResult<AstNode>): CaretSite {
         val colon = token.takeIf { it.tokenType == TokenType.COLON }
             ?: tokenBefore(token)?.takeIf { it.tokenType == TokenType.COLON }
-        colon?.let { propertyOfColon(it, node) }?.let { return CaretSite(it, CaretSite.Editing(it, null)) }
-        propertyOfKey(token, node)?.let { return CaretSite(it, CaretSite.Editing(node.pointerFromRoot, null)) }
-        return CaretSite(node.pointerFromRoot, editingAt(node))
+        colon?.let { propertyOfColon(it, node) }?.let { return CaretSite.InGap(it, CaretSite.Editing(it, null)) }
+        val pointer = node.pointerFromRoot
+        val children = AstNodeWalker.getChildren(node.value)
+        if (children is NodeChildren.Object) {
+            keyName(token)?.let { return CaretSite.OnKey(pointer, it) }
+        }
+        return if (children is NodeChildren.Leaf) {
+            CaretSite.OnValue(pointer, AstNodeWalker.getLocation(node.value))
+        } else {
+            CaretSite.InGap(pointer, CaretSite.Editing(pointer, null))
+        }
     }
 
     /**
@@ -162,7 +219,6 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
 
     /**
      * Editing [node], replacing its text when it has no children
-     * - `a: Jo<caret>hn` replaces `John`
      * - `- <caret>` replaces `- ` (an empty list item)
      * - `a: [<caret>]` replaces nothing: [node] is a list
      */
