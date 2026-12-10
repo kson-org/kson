@@ -98,7 +98,7 @@ class SchemaDocumentIndex(
      * of the subschema's [errors][Subschema.errors].
      */
     private fun readSchemaAt(pointer: DocumentPointer): Subschema =
-        readSchema(checkNotNull(valueAt(pointer)), LookupAt(pointer))
+        Draft7.read(checkNotNull(valueAt(pointer)), LookupAt(pointer))
 
     /** The [SchemaLookup] of the schema object at [pointer] */
     private inner class LookupAt(private val pointer: DocumentPointer) : SchemaLookup {
