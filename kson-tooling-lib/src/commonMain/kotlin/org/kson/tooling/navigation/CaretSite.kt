@@ -77,6 +77,7 @@ internal sealed interface CaretSite {
      * - `a: 1⏎co<caret>`: on nothing (the parser dropped `co`), editing the root object
      * - `name<caret>: x`: on `/name` (the colon belongs to it), editing `/name`
      * - `tags: <caret>[red]`: on `/tags` (the `[` belongs to it), editing `/tags`
+     * - `tags: [red, <caret>]`: on `/tags` (the `]` belongs to it), editing `/tags/1` (the item being written)
      *
      * An edit at these carets replaces nothing, except after an empty list item's dash, where it replaces the item:
      * - `items:⏎  - <caret>`: on nothing, editing `/items/0`, replacing `- `
@@ -108,6 +109,9 @@ internal sealed interface CaretSite {
  *   `a: 1⏎co<caret>`
  * - the caret is at its token (inside it or next to it, see [isCaretAtToken]): [siteAtToken], `a: Jo<caret>hn`
  * - the caret is after its token: [CaretSite.InGap] with [editingAfterToken], `a: <caret>`
+ *
+ * In the last two, a [CaretSite.InGap] editing a `[ ]` list is editing its new item instead when the caret is at the
+ * end of the list ([editingItemInList]): `a: [red, <caret>]` is editing `/a/1`
  */
 private class CaretSiteResolver(val document: ToolingDocument, val rootNode: AstNode, val caret: Coordinates) {
     /**
@@ -123,7 +127,17 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
         val token = tokensUpToCaret.lastOrNull() ?: return CaretSite.InGap(null, EDITING_ROOT)
         val caretIsAtToken = isCaretAtToken(token)
         val node = nodeOfToken(token, caretIsAtToken) ?: return CaretSite.InGap(null, editingOutsideTree())
-        return if (caretIsAtToken) siteAtToken(token, node) else CaretSite.InGap(null, editingAfterToken(token, node))
+        val site = if (caretIsAtToken) {
+            siteAtToken(token, node)
+        } else {
+            CaretSite.InGap(null, editingAfterToken(token, node))
+        }
+        return when (site) {
+            is CaretSite.InGap -> editingItemInList(site.editing.pointer)
+                ?.let { site.copy(editing = CaretSite.Editing(it, null)) }
+                ?: site
+            is CaretSite.OnKey, is CaretSite.OnValue -> site
+        }
     }
 
     /**
@@ -229,6 +243,43 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
         )
     }
 
+    /**
+     * The new item the caret is writing at the end of the `[ ]` list [pointer] names, when the caret is between the
+     * list's brackets and past its last item; null otherwise
+     * - `[<caret>]` → item 0
+     * - `[red, <caret>]`, `[red <caret> ]` → item 1
+     * - `[<caret> red]` → null: item 0 is `red`, and completion would read `red` as the value being written
+     * - `<caret>[red]`, `[red]<caret>`, `- <caret>`, `< <caret> >` → null: outside the brackets, or not a `[ ]` list
+     * - `[kind: x <caret>]` → null: a key typed here joins the object `kind: x`, which has no braces to end it
+     */
+    private fun editingItemInList(pointer: TreePointer<AstNode>): TreePointer<AstNode>? {
+        val node = AstNodeWalker.navigate(rootNode, pointer) ?: return null
+        val children = AstNodeWalker.getChildren(node)
+        if (children !is NodeChildren.Array) return null
+        if (!isCaretBetweenSquareBrackets(node)) return null
+        if (children.elements.any { !caret.isAtOrAfter(AstNodeWalker.getLocation(it).end) }) return null
+        if (children.elements.lastOrNull()?.let(::isObjectWithoutBraces) == true) return null
+        return pointer.child(children.elements.size.toString())
+    }
+
+    /**
+     * Whether the caret is between [node]'s `[` and `]`: `[<caret>]` and `[red <caret>]` are, `<caret>[red]` and
+     * `[red]<caret>` aren't, nor is any caret in a list without square brackets
+     */
+    private fun isCaretBetweenSquareBrackets(node: AstNode): Boolean {
+        val opener = firstTokenOf(node) ?: return false
+        val closer = lastTokenOf(node) ?: return false
+        return opener.tokenType == TokenType.SQUARE_BRACKET_L &&
+            closer.tokenType == TokenType.SQUARE_BRACKET_R &&
+            caret.isAtOrAfter(opener.lexeme.location.end) &&
+            closer.lexeme.location.start.isAtOrAfter(caret)
+    }
+
+    /** Whether [node] is an object written without braces, as `kind: x` in `[kind: x]` */
+    private fun isObjectWithoutBraces(node: AstNode): Boolean =
+        AstNodeWalker.getChildren(node) is NodeChildren.Object &&
+            firstTokenOf(node)?.tokenType != TokenType.CURLY_BRACE_L
+
     /** The nearest pointer at or above [pointer] that isn't a list, since a key can't go in a list */
     private fun nearestNonList(pointer: TreePointer<AstNode>): TreePointer<AstNode> {
         var current = pointer
@@ -280,6 +331,18 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
     /** The token right after [token] in the document, commas included */
     private fun tokenAfter(token: Token): Token? =
         document.meaningfulTokens.getOrNull(document.meaningfulTokens.indexOf(token) + 1)
+
+    /** The token [node] starts with, as `[` for `[red]` */
+    private fun firstTokenOf(node: AstNode): Token? {
+        val start = AstNodeWalker.getLocation(node).start
+        return document.meaningfulTokens.firstOrNull { it.lexeme.location.start == start }
+    }
+
+    /** The token [node] ends with, as `]` for `[red]` */
+    private fun lastTokenOf(node: AstNode): Token? {
+        val end = AstNodeWalker.getLocation(node).end
+        return document.meaningfulTokens.lastOrNull { it.tokenType != TokenType.EOF && it.lexeme.location.end == end }
+    }
 
     /**
      * The name of the key that [token] belongs to, with escapes decoded, or null when [token] isn't part of a key

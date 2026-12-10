@@ -30,10 +30,12 @@ internal data class NewKeySite(val objectPointer: TreePointer<AstNode>, val repl
 }
 
 /** The tokens a new key may directly follow without running into them */
-private val KEY_CAN_FOLLOW = setOf(TokenType.WHITESPACE, TokenType.CURLY_BRACE_L, TokenType.COMMA)
+private val KEY_CAN_FOLLOW =
+    setOf(TokenType.WHITESPACE, TokenType.CURLY_BRACE_L, TokenType.SQUARE_BRACKET_L, TokenType.COMMA)
 
 /** The tokens a new property may directly precede without running into them */
-private val PROPERTY_CAN_PRECEDE = setOf(TokenType.WHITESPACE, TokenType.EOF, TokenType.CURLY_BRACE_R, TokenType.COMMA)
+private val PROPERTY_CAN_PRECEDE =
+    setOf(TokenType.WHITESPACE, TokenType.EOF, TokenType.CURLY_BRACE_R, TokenType.SQUARE_BRACKET_R, TokenType.COMMA)
 
 /** The key [KeyPlacement.keyLandsIn] splices in to see where an inserted key would land */
 private const val PROBE_KEY = "probe"

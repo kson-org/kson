@@ -605,11 +605,53 @@ class CaretSiteTest {
 
     @Test
     fun testEditing_afterQuotedListItemAndComma() {
-        // likewise the caret past `"red",` is still in the list
+        // likewise the caret past `"red",` is still in the list, writing its next item
         assertEditingAtCaret(
             "{\"tags\": [\"red\",\n<caret>\n]}",
-            expectedPath = JsonPointer.fromTokens(listOf("tags"))
+            expectedPath = JsonPointer.fromTokens(listOf("tags", "1"))
         )
+    }
+
+    @Test
+    fun testEditing_newItemAtEndOfBracketList() {
+        // between a `[ ]` list's brackets and past its last item, the caret is writing a new item
+        assertEditingAtCaret("tags: [<caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "0")))
+        assertEditingAtCaret("tags: [ <caret> ]", expectedPath = JsonPointer.fromTokens(listOf("tags", "0")))
+        assertEditingAtCaret("tags: [red, <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "1")))
+        assertEditingAtCaret("tags: [red,<caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "1")))
+        assertEditingAtCaret("tags: [red <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "1")))
+        assertEditingAtCaret("tags: [red <caret> ]", expectedPath = JsonPointer.fromTokens(listOf("tags", "1")))
+        assertEditingAtCaret("tags: [\n  red\n  <caret>\n]", expectedPath = JsonPointer.fromTokens(listOf("tags", "1")))
+        assertEditingAtCaret("tags: [{x: 1} <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "1")))
+        assertEditingAtCaret("tags: [- red, <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "1")))
+        assertEditingAtCaret("grid: [[red], [<caret>]]", expectedPath = JsonPointer.fromTokens(listOf("grid", "1", "0")))
+        assertEditingAtCaret("[red, <caret>]", expectedPath = JsonPointer.fromTokens(listOf("1")))
+    }
+
+    @Test
+    fun testEditing_newItemAtEndOfBracketList_leavesOnUnchanged() {
+        // only the editing reading moves to the new item; the caret is on what it touches, or on nothing
+        assertOnAtCaret("tags: [red, <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertOnAtCaret("tags: [red, <caret> ]", expectedPath = null)
+    }
+
+    @Test
+    fun testEditing_notANewItemOfBracketList() {
+        // outside the brackets, before an item, in a list without brackets, or after an object without braces
+        // (where a key typed would join that object), the caret is still editing the list
+        assertEditingAtCaret("tags: <caret>[red]", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("tags: <caret>[]", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("[red]<caret>", expectedPath = JsonPointer.ROOT)
+        assertEditingAtCaret("[red] <caret>", expectedPath = JsonPointer.ROOT)
+        assertEditingAtCaret("tags: [<caret> red]", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("tags: [red, <caret> blue]", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("tags: [red, <caret>, blue]", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("tags:\n  - <caret> red", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("tags:\n  -<caret> red", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("tags: <<caret>>", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("tags: < <caret> >", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertEditingAtCaret("objs: [kind: x <caret>]", expectedPath = JsonPointer.fromTokens(listOf("objs")))
+        assertEditingAtCaret("objs: [kind: x, <caret>]", expectedPath = JsonPointer.fromTokens(listOf("objs")))
     }
 
     @Test
