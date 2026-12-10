@@ -6,13 +6,14 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
-import org.kson.schema.validators.AllOfValidator
-import org.kson.schema.validators.AnyOfValidator
-import org.kson.schema.validators.OneOfValidator
-import org.kson.schema.validators.PropertiesValidator
-import org.kson.schema.validators.RefValidator
-import org.kson.schema.validators.RequiredValidator
-import org.kson.schema.validators.TypeValidator
+import org.kson.schema.keywords.AllOf
+import org.kson.schema.keywords.AnyOf
+import org.kson.schema.keywords.Keyword
+import org.kson.schema.keywords.OneOf
+import org.kson.schema.keywords.Properties
+import org.kson.schema.keywords.Ref
+import org.kson.schema.keywords.Required
+import org.kson.schema.keywords.Type
 import org.kson.validation.SourceContext
 import org.kson.validation.Validator
 
@@ -28,7 +29,7 @@ sealed interface Subschema {
 /** A schema that validates [KsonValue]s */
 sealed interface JsonSchema: Subschema, Validator {
   /** The keywords of this schema */
-  val keywords: List<JsonSchemaValidator>
+  val keywords: List<Keyword>
 
   /**
    * A guaranteed non-null description for this schema that may be used in user-facing messages.  Should be defaulted
@@ -78,11 +79,11 @@ internal class JsonObjectSchema(
     val default: KsonValue?,
     val definitions: Map<KsonString, JsonSchema>?,
 
-    override val keywords: List<JsonSchemaValidator>
+    override val keywords: List<Keyword>
 ) : JsonSchema {
 
   /** The `$ref` of this schema */
-  internal val ref: RefValidator? get() = keywords.filterIsInstance<RefValidator>().firstOrNull()
+  internal val ref: Ref? get() = keywords.filterIsInstance<Ref>().firstOrNull()
 
   override fun descriptionWithDefault(): String {
     return description ?: title ?: synthesizeDescription() ?: GENERIC_OBJECT_SCHEMA_DESCRIPTION
@@ -90,11 +91,11 @@ internal class JsonObjectSchema(
 
   /** A description from the structure of a lone `$ref` or combinator, or `null` when too generic to name. */
   private fun synthesizeDescription(): String? {
-    return when (val sole = keywords.singleOrNull { it !is TypeValidator }) {
-      is RefValidator -> sole.refShortName()
-      is OneOfValidator -> combinatorDescription("one of", sole.branches)
-      is AnyOfValidator -> combinatorDescription("any of", sole.branches)
-      is AllOfValidator -> combinatorDescription("all of", sole.members)
+    return when (val sole = keywords.singleOrNull { it !is Type }) {
+      is Ref -> sole.refShortName()
+      is OneOf -> combinatorDescription("one of", sole.branches)
+      is AnyOf -> combinatorDescription("any of", sole.branches)
+      is AllOf -> combinatorDescription("all of", sole.members)
       else -> null
     }
   }
@@ -129,7 +130,7 @@ internal class JsonObjectSchema(
       if (target is JsonObjectSchema && followedTargets.none { it === target }) {
         pending.add(target to followedTargets + target)
       }
-      schema.keywords.filterIsInstance<AllOfValidator>()
+      schema.keywords.filterIsInstance<AllOf>()
         .flatMap { it.members.filterIsInstance<JsonObjectSchema>() }
         .mapTo(pending) { it to followedTargets }
     }
@@ -171,13 +172,13 @@ internal class JsonObjectSchema(
     keywords.mapNotNull { it.pinnedValues() }.reduceOrNull { pinned, next -> pinned intersect next }
 
   private fun ownRequiredProperties(): Set<String> =
-    keywords.filterIsInstance<RequiredValidator>()
+    keywords.filterIsInstance<Required>()
       .firstOrNull()
       ?.required
       ?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
 
   private fun ownPropertySchemas(): Map<KsonString, Subschema> =
-    keywords.filterIsInstance<PropertiesValidator>().firstOrNull()?.byName ?: emptyMap()
+    keywords.filterIsInstance<Properties>().firstOrNull()?.byName ?: emptyMap()
 
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
     validate(ksonValue, messageSink, ValidationContext(sourceContext, propertyName = null))
@@ -192,7 +193,7 @@ internal class JsonObjectSchema(
  */
 internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
   override val errors: List<LoggedMessage> get() = emptyList()
-  override val keywords: List<JsonSchemaValidator> get() = emptyList()
+  override val keywords: List<Keyword> get() = emptyList()
 
   override fun descriptionWithDefault() = if (valid) "This schema accepts all JSON as valid" else "This schema rejects all JSON as invalid"
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {

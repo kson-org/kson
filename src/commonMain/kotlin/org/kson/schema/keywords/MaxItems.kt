@@ -1,0 +1,20 @@
+package org.kson.schema.keywords
+
+import org.kson.value.KsonValue
+import org.kson.value.KsonList
+import org.kson.parser.MessageSink
+import org.kson.parser.messages.MessageType
+import org.kson.schema.ValidationContext
+
+internal class MaxItems(private val maxItems: Long) : Assertion {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
+        val node = ksonValue as? KsonList ?: return
+        val actualNumItems = node.elements.size
+        if (actualNumItems > maxItems) {
+            messageSink.error(
+                node.location,
+                MessageType.SCHEMA_ARRAY_TOO_LONG.create(maxItems.toString(), actualNumItems.toString())
+            )
+        }
+    }
+}
