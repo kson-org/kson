@@ -4,6 +4,7 @@ import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
+import org.kson.schema.validators.PrefixItemsValidator
 import kotlin.test.*
 import org.kson.CoreCompileConfig
 import org.kson.KsonCore
@@ -824,6 +825,12 @@ class SchemaParserTest : JsonSchemaTest {
                 assertEquals(listOf(errorType), parsed.messages.map { it.message.type }, source)
                 assertEquals(emptyList(), assertNotNull(parsed.jsonSchema).keywords, source)
             }
+        }
+
+        for (notASchema in notSchemas.keys) {
+            val besideATuple =
+                assertNotNull(KsonCore.parseSchema("items: [true]\nadditionalItems: $notASchema").jsonSchema)
+            assertIs<PrefixItemsValidator>(besideATuple.keywords.single(), notASchema)
         }
     }
 

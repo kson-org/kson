@@ -71,7 +71,7 @@ internal class ObjectSchemaReader(
 
             addIfNotNull(parseEnumValidator())
 
-            addIfNotNull(parseItemsValidator())
+            addAll(parseItemsValidators())
 
             addIfNotNull(parseSubSchemaValidator("contains", ::ContainsValidator))
 
@@ -80,7 +80,7 @@ internal class ObjectSchemaReader(
 
             addIfNotNull(parseUniqueItemsValidator())
 
-            addIfNotNull(parsePropertyValidators(metadata.title))
+            addAll(parsePropertyValidators(metadata.title))
 
             addIfNotNull(parseRequiredValidator())
 
@@ -97,7 +97,7 @@ internal class ObjectSchemaReader(
 
             addIfNotNull(parseIfThenElseValidator())
 
-            addIfNotNull(parseDependenciesValidator())
+            addAll(parseDependenciesValidators())
 
             addIfNotNull(parseSubSchemaValidator("propertyNames", ::PropertyNamesValidator))
         }
@@ -287,58 +287,43 @@ internal class ObjectSchemaReader(
     }
 
     /**
-     * Parses the `properties` / `patternProperties` / `additionalProperties` cluster. These three
-     * keywords coordinate to produce at most one [PropertiesValidator]. Returns `null` when none of
-     * the three keywords are present. When `additionalProperties` is a boolean, the schema's [title],
-     * declared property names, and `patternProperties` patterns are forwarded to
-     * [AdditionalPropertiesBooleanValidator] so its error can describe what is allowed.
+     * Parses `properties`, `patternProperties` and `additionalProperties` into a validator each, in that order.
+     * The `additionalProperties` validator is given the other two and the schema's [title], as which properties
+     * it applies to and its error for one that `false` disallows depend on them.
      */
-    private fun parsePropertyValidators(title: String?): JsonSchemaValidator? {
-        val propertySchemas = schemaProperties["properties"]?.let { properties ->
+    private fun parsePropertyValidators(title: String?): List<JsonSchemaValidator> {
+        val properties = schemaProperties["properties"]?.let { properties ->
             if (properties is KsonObject) {
-                properties.propertyMap.entries.associate { (name, value) ->
+                PropertiesValidator(properties.propertyMap.entries.associate { (name, value) ->
                     value.propName to subschema("properties", name)
-                }
+                })
             } else {
                 messageSink.error(properties.location, SCHEMA_OBJECT_REQUIRED.create("properties"))
                 null
             }
         }
 
-        val compiledPatterns = schemaProperties["patternProperties"]?.let { patternProperties ->
+        val patternProperties = schemaProperties["patternProperties"]?.let { patternProperties ->
             if (patternProperties is KsonObject) {
-                val validEntries = mutableListOf<CompiledPatternSchema>()
+                val validEntries = mutableListOf<Pair<Regex, Subschema>>()
                 for ((pattern, prop) in patternProperties.propertyMap.entries) {
                     runCatching { Regex(pattern) }
-                        .onSuccess { regex ->
-                            validEntries.add(CompiledPatternSchema(regex, subschema("patternProperties", pattern)))
-                        }
+                        .onSuccess { regex -> validEntries.add(regex to subschema("patternProperties", pattern)) }
                         .onFailure { messageSink.error(prop.propName.location, SCHEMA_INVALID_REGEX.create("patternProperties", pattern)) }
                 }
-                validEntries
+                PatternPropertiesValidator(validEntries)
             } else {
                 messageSink.error(patternProperties.location, SCHEMA_OBJECT_REQUIRED.create("patternProperties"))
                 null
             }
         }
 
-        val additionalPropertiesValidator = schemaProperties["additionalProperties"]?.let {
-            when (val schema = jsonSchema("additionalProperties")) {
-                null -> null
-                is JsonBooleanSchema -> AdditionalPropertiesBooleanValidator(
-                    schema.valid,
-                    title,
-                    propertySchemas.orEmpty().keys.map { it.value },
-                    compiledPatterns.orEmpty().map { it.regex.pattern })
-                else -> AdditionalPropertiesSchemaValidator(schema)
-            }
+        val additionalProperties = if ("additionalProperties" !in schemaProperties) null else {
+            jsonSchema("additionalProperties")
+                ?.let { AdditionalPropertiesValidator(it, properties, patternProperties, title) }
         }
 
-        return if (propertySchemas != null || compiledPatterns != null || additionalPropertiesValidator != null) {
-            PropertiesValidator(propertySchemas, compiledPatterns, additionalPropertiesValidator)
-        } else {
-            null
-        }
+        return listOfNotNull(properties, patternProperties, additionalProperties)
     }
 
     /**
@@ -385,20 +370,24 @@ internal class ObjectSchemaReader(
     }
 
     /**
-     * Parses the `items` keyword. A [KsonList] value defines a tuple schema; any other value is
-     * treated as a single schema applied to every item. Both paths pair with `additionalItems`
-     * via [parseAdditionalItemsValidator] to build one [ItemsValidator].
+     * Parses `items` and `additionalItems`.  An `items` list gives the schemas for the leading items, and
+     * `additionalItems` the schema for the items after them.  An `items` schema is for every item, and
+     * `additionalItems` beside it applies to nothing.  Without `items`, or beside an `items` that is not a schema,
+     * `additionalItems` is not read.
      */
-    private fun parseItemsValidator(): JsonSchemaValidator? {
-        val itemsValue = schemaProperties["items"] ?: return null
+    private fun parseItemsValidators(): List<JsonSchemaValidator> {
+        val itemsValue = schemaProperties["items"] ?: return emptyList()
         if (itemsValue is KsonList) {
-            val tupleSchemas = itemsValue.elements.indices.map { subschema("items", it.toString()) }
-            val additionalItems = parseAdditionalItemsValidator(tupleSchemas.size)
-            return ItemsValidator(LeadingItemsTupleValidator(tupleSchemas), additionalItems)
+            val prefixItems = PrefixItemsValidator(itemsValue.elements.indices.map { subschema("items", it.toString()) })
+            val items = if ("additionalItems" !in schemaProperties) null else {
+                jsonSchema("additionalItems")?.let { ItemsValidator(it, prefixItems) }
+            }
+            return listOfNotNull(prefixItems, items)
         }
-        val itemsSchema = jsonSchema("items") ?: return null
-        val additionalItems = parseAdditionalItemsValidator(0)
-        return ItemsValidator(LeadingItemsSchemaValidator(itemsSchema), additionalItems)
+        val itemsSchema = jsonSchema("items") ?: return emptyList()
+        // read for its errors only
+        if ("additionalItems" in schemaProperties) subschema("additionalItems")
+        return listOf(ItemsValidator(itemsSchema, prefixItems = null))
     }
 
     /**
@@ -438,50 +427,38 @@ internal class ObjectSchemaReader(
      * Parses the `dependencies` keyword. Each entry in the dependencies object is either a list of
      * property names (array form) or a sub-schema; non-string entries in the array form are
      * reported as [SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED]. A non-object `dependencies` value
-     * is reported as [SCHEMA_OBJECT_REQUIRED].
+     * is reported as [SCHEMA_OBJECT_REQUIRED].  The sub-schema entries become one validator and the
+     * array entries another.
      */
-    private fun parseDependenciesValidator(): JsonSchemaValidator? {
-        val dependencies = schemaProperties["dependencies"] ?: return null
+    private fun parseDependenciesValidators(): List<JsonSchemaValidator> {
+        val dependencies = schemaProperties["dependencies"] ?: return emptyList()
         if (dependencies !is KsonObject) {
             messageSink.error(dependencies.location, SCHEMA_OBJECT_REQUIRED.create("dependencies"))
-            return null
+            return emptyList()
         }
-        val dependencyMap = buildMap<String, DependencyValidator> {
-            dependencies.propertyLookup.forEach { (key, value) ->
-                parseSingleDependency(key, value)?.let { put(key, it) }
+        val dependentSchemas = mutableMapOf<String, JsonSchema>()
+        val dependentRequired = mutableMapOf<String, Set<KsonString>>()
+        dependencies.propertyLookup.forEach { (key, value) ->
+            if (value is KsonList) {
+                dependentRequired[key] = parseRequiredDependencies(value)
+            } else {
+                jsonSchema("dependencies", key)?.let { dependentSchemas[key] = it }
             }
         }
-        return DependenciesValidator(dependencyMap)
+        return listOf(DependentSchemasValidator(dependentSchemas), DependentRequiredValidator(dependentRequired))
     }
 
-    /**
-     * Parses the `dependencies` entry for [key]: a [KsonList] of property names produces a
-     * [DependencyValidatorArray]; any other value is read as a sub-schema and wrapped in a
-     * [DependencyValidatorSchema]. Returns `null` when the value is not a schema so the key
-     * is simply skipped.
-     */
-    private fun parseSingleDependency(key: String, value: KsonValue): DependencyValidator? {
-        if (value is KsonList) {
-            val dependencyArrayEntries = mutableSetOf<KsonString>()
-            for (element in value.elements) {
-                if (element is KsonString) {
-                    dependencyArrayEntries.add(element)
-                } else {
-                    messageSink.error(element.location, SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED.create())
-                }
-            }
-            return DependencyValidatorArray(dependencyArrayEntries)
-        }
-        return jsonSchema("dependencies", key)?.let(::DependencyValidatorSchema)
-    }
-
-    private fun parseAdditionalItemsValidator(tupleLength: Int): AdditionalItemsValidator? {
-        return schemaProperties["additionalItems"]?.let { additionalItems ->
-            when (additionalItems) {
-                is KsonBoolean -> AdditionalItemsBooleanValidator(additionalItems.value, tupleLength)
-                else -> jsonSchema("additionalItems")?.let(::AdditionalItemsSchemaValidator)
+    /** The property names in the array form of a `dependencies` entry */
+    private fun parseRequiredDependencies(names: KsonList): Set<KsonString> {
+        val dependencyArrayEntries = mutableSetOf<KsonString>()
+        for (element in names.elements) {
+            if (element is KsonString) {
+                dependencyArrayEntries.add(element)
+            } else {
+                messageSink.error(element.location, SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED.create())
             }
         }
+        return dependencyArrayEntries
     }
 
     /** Reports an `$id` that isn't a string, as JSON Schema requires it to be one */
