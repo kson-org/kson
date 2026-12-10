@@ -198,7 +198,7 @@ class SchemaRefResolutionTest {
 
     @Test
     fun testResolveRef_cursorBeforeRefKeyCloseQuote() {
-        // Cursor before the key's close quote is on "$ref", so it resolves like its value
+        // Cursor before the key's close quote is on the "$ref" key, not its value, so nothing resolves
         assertRefResolution($$"""
             type: object
             properties:
@@ -208,14 +208,14 @@ class SchemaRefResolutionTest {
               .
             '$defs':
               User:
-                <target>type: object
-                .</target>
+                type: object
+                .
         """.trimIndent())
     }
 
     @Test
     fun testResolveRef_cursorWithinRefKey() {
-        // Cursor inside the "$ref" key is on "$ref", so it resolves like its value
+        // Cursor inside the "$ref" key is on the key, not its value, so nothing resolves
         assertRefResolution($$"""
             type: object
             properties:
@@ -225,8 +225,67 @@ class SchemaRefResolutionTest {
               .
             '$defs':
               User:
-                <target>type: object
-                .</target>
+                type: object
+                .
+        """.trimIndent())
+    }
+
+    @Test
+    fun testResolveRef_cursorAtRefKeyOpenQuote() {
+        // Cursor at the "$ref" key's open quote is on the key, not its value, so nothing resolves
+        assertRefResolution($$"""
+            type: object
+            properties:
+              user:
+                <cursor>'$ref': '#/$defs/User'
+                .
+              .
+            '$defs':
+              User:
+                type: object
+                .
+        """.trimIndent())
+    }
+
+    @Test
+    fun testResolveRef_cursorBetweenRefKeyAndValue() {
+        // Cursor at the colon or the space after it is on neither the key nor the value, so nothing resolves
+        assertRefResolution($$"""
+            type: object
+            properties:
+              user:
+                '$ref'<cursor>: '#/$defs/User'
+                .
+              .
+            '$defs':
+              User:
+                type: object
+                .
+        """.trimIndent())
+        assertRefResolution($$"""
+            type: object
+            properties:
+              user:
+                '$ref':<cursor> '#/$defs/User'
+                .
+              .
+            '$defs':
+              User:
+                type: object
+                .
+        """.trimIndent())
+        // At the value's open quote the caret isn't on the value yet: the open quote's node is the object
+        assertRefResolution($$"""
+            type: object
+            properties:
+              user:
+                '$ref': <cursor>'#/$defs/User'
+                .
+              .
+            '$defs':
+              User:
+                type: object
+                .
         """.trimIndent())
     }
 

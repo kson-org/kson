@@ -126,7 +126,10 @@ object KsonTooling {
     ): List<Range> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val schemaAst = schema.rootAstNode ?: return emptyList()
-        val documentPointer = CaretSite.at(schema, Coordinates(line, column))?.on ?: return emptyList()
+        val documentPointer = when (val site = CaretSite.at(schema, Coordinates(line, column))) {
+            is CaretSite.OnValue -> site.pointer
+            is CaretSite.OnKey, is CaretSite.InGap, null -> return emptyList()
+        }
 
         // Return early if we are not in a $ref string
         if( documentPointer.pointer.tokens.lastOrNull() != $$"$ref") { return emptyList() }
