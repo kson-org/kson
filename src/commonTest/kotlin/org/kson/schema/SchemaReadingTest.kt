@@ -834,6 +834,29 @@ class SchemaReadingTest : JsonSchemaTest {
     }
 
     @Test
+    fun testARefThatIsNoStringIsReportedFirstAndTheKeywordsBesideItApply() {
+        val parsed = KsonCore.parseSchema($$"""
+            minimum: x
+            '$id': 42
+            '$ref': 43
+            maximum: 5
+        """.trimIndent())
+
+        assertEquals(
+            listOf(
+                MessageType.SCHEMA_STRING_REQUIRED to 2,
+                MessageType.SCHEMA_STRING_REQUIRED to 1,
+                MessageType.SCHEMA_NUMBER_REQUIRED to 0
+            ),
+            parsed.messages.map { it.message.type to it.location.start.line }
+        )
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TOO_LARGE),
+            validationMessages(assertNotNull(parsed.jsonSchema), "6").map { it.message.type }
+        )
+    }
+
+    @Test
     fun testASubschemaThatIsNoSchemaConstrainsNothing() {
         val unresolved = $$"{ '$ref': '#/nope' }"
         val keywords = listOf(

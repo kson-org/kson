@@ -5,6 +5,18 @@ import org.kson.parser.messages.MessageType.*
 import org.kson.schema.keywords.*
 import org.kson.schema.keywords.Enum
 import org.kson.value.*
+import org.kson.value.navigation.json_pointer.ReferenceToken
+
+/** A value in a schema document, with the `$id`, `$ref` and subschema paths that apply to it in a draft */
+internal interface SchemaValue {
+    val value: KsonValue
+
+    val id: KsonString?
+
+    val ref: KsonString?
+
+    val subschemaPaths: List<List<ReferenceToken>>
+}
 
 internal object Draft7 {
     /** A schema's keywords and errors come in the order of these readers */
@@ -28,12 +40,15 @@ internal object Draft7 {
         integer("maxLength", ::MaxLength),
         KeywordReader(::readPattern),
         KeywordReader(::readEnum),
-        KeywordReader(::readItems),
+        schemaHolder(::readItems, ::itemsPaths),
         schema("contains", ::Contains),
         integer("minItems", ::MinItems),
         integer("maxItems", ::MaxItems),
         KeywordReader(::readUniqueItems),
-        KeywordReader(::readPropertyKeywords),
+        schemaHolder(::readPropertyKeywords) {
+            schemasByName(it, "properties") + schemasByName(it, "patternProperties") +
+                schemaAt(it, "additionalProperties")
+        },
         KeywordReader(::readRequired),
         integer("minProperties", ::MinProperties),
         integer("maxProperties", ::MaxProperties),
@@ -42,10 +57,12 @@ internal object Draft7 {
         schemaList("anyOf", ::AnyOf),
         schemaList("oneOf", ::OneOf),
         schema("not", ::Not),
-        KeywordReader(::readIf),
-        KeywordReader(::readDependencies),
+        schemaHolder(::readIf) { schemaAt(it, "if") + schemaAt(it, "then") + schemaAt(it, "else") },
+        schemaHolder(::readDependencies, ::dependenciesPaths),
         schema("propertyNames", ::PropertyNames),
     )
+
+    fun schemaValue(value: KsonValue): SchemaValue = Draft7SchemaValue(value)
 
     /** Reads [value] as a subschema, finding its subschemas and `$ref` target through [lookup] */
     fun read(value: KsonValue, lookup: SchemaLookup): Subschema = when (value) {
@@ -55,23 +72,34 @@ internal object Draft7 {
     }
 
     private fun readObject(schemaObject: KsonObject, lookup: SchemaLookup): Subschema {
-        val ref = schemaObject.propertyLookup[$$"$ref"]
-        // Draft 7 ignores the keywords beside a `$ref`
-        if (ref is KsonString) return readRef(ref, lookup.schemaNamedBy(ref.value))
+        val ref = schemaValue(schemaObject).ref
+        if (ref != null) {
+            return when (val resolution = lookup.schemaNamedBy(ref.value)) {
+                is SchemaResolution.Found -> JsonObjectSchema(emptyList(), listOf(Ref(ref, resolution.target)))
+                is SchemaResolution.Failed -> NotASchema.DanglingRef(ref, resolution.failure)
+            }
+        }
+        val properties = propertiesThatApply(schemaObject)
         val keywords = mutableListOf<Keyword>()
         val errors = mutableListOf<LoggedMessage>()
         for (reader in readers) {
-            val reading = SchemaReading(schemaObject, lookup)
+            val reading = SchemaReading(properties, lookup, reader.subschemaPaths(properties).toSet())
             keywords += reader.read(reading)
             errors += reading.errors
         }
         return JsonObjectSchema(errors, keywords)
     }
-}
 
-private fun readRef(ref: KsonString, resolution: SchemaResolution): Subschema = when (resolution) {
-    is SchemaResolution.Found -> JsonObjectSchema(emptyList(), listOf(Ref(ref, resolution.target)))
-    is SchemaResolution.Failed -> NotASchema.DanglingRef(ref, resolution.failure)
+    private class Draft7SchemaValue(override val value: KsonValue) : SchemaValue {
+        private val properties = propertiesThatApply(value)
+
+        override val id: KsonString? = properties[$$"$id"] as? KsonString
+
+        override val ref: KsonString? = properties[$$"$ref"] as? KsonString
+
+        override val subschemaPaths: List<List<ReferenceToken>>
+            get() = readers.flatMap { it.subschemaPaths(properties) }
+    }
 }
 
 private fun reportNonStringRef(reading: SchemaReading): List<Keyword> {
@@ -147,6 +175,15 @@ private fun readItems(reading: SchemaReading): List<Keyword> {
     // read for its errors only
     if ("additionalItems" in reading) reading.subschema(path("additionalItems"))
     return listOf(Items(itemsSchema, prefixItems = null))
+}
+
+private fun itemsPaths(properties: Map<String, KsonValue>): List<List<ReferenceToken>> {
+    val items = if (properties["items"] is KsonList) {
+        schemasInList(properties, "items")
+    } else {
+        schemaAt(properties, "items")
+    }
+    return items + schemaAt(properties, "additionalItems")
 }
 
 private fun readUniqueItems(reading: SchemaReading): List<Keyword> {
@@ -233,3 +270,14 @@ private fun requiredDependencies(names: KsonList, reading: SchemaReading): Set<K
         }
         element as? KsonString
     }
+
+private fun dependenciesPaths(properties: Map<String, KsonValue>): List<List<ReferenceToken>> =
+    (properties["dependencies"] as? KsonObject)?.propertyLookup.orEmpty()
+        .filterValues { it !is KsonList }.keys.map { path("dependencies", it) }
+
+/** Draft 7 ignores the keywords beside a `$ref` */
+private fun propertiesThatApply(value: KsonValue): Map<String, KsonValue> {
+    val properties = (value as? KsonObject)?.propertyLookup.orEmpty()
+    val ref = properties[$$"$ref"]
+    return if (ref is KsonString) mapOf($$"$ref" to ref) else properties
+}

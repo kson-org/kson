@@ -473,7 +473,7 @@ class SchemaDocumentIndexTest {
     @Test
     fun resolvesTheMetaSchemaUriToTheBuiltInOne() {
         val resolution = resolveRef("{}", "http://json-schema.org/draft-07/schema#")
-        assertSame(KsonDraft7MetaSchema.schemaValue, assertIs<RefResolution.Found>(resolution).target.resolvedValue)
+        assertSame(KsonDraft7MetaSchema.value, assertIs<RefResolution.Found>(resolution).target.resolvedValue)
     }
 
     @Test
@@ -530,7 +530,7 @@ class SchemaDocumentIndexTest {
 
     @Test
     fun resolvesAPointerWithinTheDeepestSchemaSharingAnId() {
-        // `allOf` comes after `definitions`, so its `$ref` is followed between reading `shallow` and reading `deep`
+        // `allOf` is read after `definitions`, so its `$ref` is followed between reading `shallow` and reading `deep`
         val schema = $$"""
             definitions: {
               shallow: { '$id': 'http://x.test/shared.json' }
@@ -552,8 +552,8 @@ class SchemaDocumentIndexTest {
 
     @Test
     fun resolvesAPointerWithinTheOnlySchemaWithTheRefsUri() {
-        val definitionsAndExtension = $$"""
-            definitions: {
+        val dependenciesAndExtension = $$"""
+            dependencies: {
               real: { '$id': 'file:///real.json', extension: { target: { '$ref': 'probe.json' } } }
             }
             extension: {
@@ -561,14 +561,14 @@ class SchemaDocumentIndexTest {
               outer: { '$id': 'http://outer.test/', lookalike: { '$id': 'real.json' } }
             }
         """.trimIndent()
-        // `allOf` comes before `definitions`, so the `$ref` into real.json is followed before `real` is read
+        // `dependencies` is read after `allOf`, so the `$ref` into real.json is followed before `real` is read
         val refs = listOf(
             "#/extension/outer/lookalike",
             "file:///real.json#/extension/target",
             "#/extension/makesOuterASchema"
         )
         for (order in listOf(refs, refs.reversed())) {
-            val schema = allOfRefs(order) + definitionsAndExtension
+            val schema = allOfRefs(order) + dependenciesAndExtension
             val root = SchemaDocument(value(schema), UriReference.parse("file:///root.json"))
             // probe.json is missing only if `target` was read as a schema
             assertEquals(

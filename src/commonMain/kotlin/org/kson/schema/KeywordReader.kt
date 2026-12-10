@@ -21,14 +21,21 @@ import org.kson.value.navigation.json_pointer.ReferenceToken
 /** Reads keywords from the properties of a schema object */
 internal fun interface KeywordReader {
     fun read(reading: SchemaReading): List<Keyword>
+
+    /**
+     * The paths to the subschemas under this reader's keywords.  For example, in
+     * `{ properties: { a: {} }, items: [{}] }` the reader of `properties` declares `properties/a`, so its [read] can
+     * read the subschema there but not at `items/0`.
+     */
+    fun subschemaPaths(properties: Map<String, KsonValue>): List<List<ReferenceToken>> = emptyList()
 }
 
 /** Gives one [KeywordReader] the properties and subschemas of a schema object, and collects the [errors] it finds */
 internal class SchemaReading(
-    schemaObject: KsonObject,
-    private val lookup: SchemaLookup
+    private val properties: Map<String, KsonValue>,
+    private val lookup: SchemaLookup,
+    private val declaredPaths: Set<List<ReferenceToken>>
 ) {
-    private val properties = schemaObject.propertyLookup
     private val messageSink = MessageSink()
 
     /** The errors found by the reader and in the subschemas it read, in reading order */
@@ -42,6 +49,7 @@ internal class SchemaReading(
 
     /** The subschema at [path] below the schema object.  Its errors are added to [errors]. */
     fun subschema(path: List<ReferenceToken>): Subschema {
+        check(path in declaredPaths) { "A reader read the subschema at $path without declaring its path" }
         val schema = lookup.subschema(path)
         schema.errors.forEach { error(it.location, it.message) }
         return schema
@@ -74,31 +82,46 @@ internal fun integer(name: String, keyword: (Long) -> Keyword) = KeywordReader {
     }
 }
 
-/** Reads [name], whose value is a schema */
-internal fun schema(name: String, keyword: (JsonSchema) -> Keyword) = KeywordReader { reading ->
-    val schema = if (name in reading) reading.jsonSchema(path(name)) else null
-    listOfNotNull(schema?.let(keyword))
+internal fun schemaHolder(
+    read: (SchemaReading) -> List<Keyword>,
+    paths: (Map<String, KsonValue>) -> List<List<ReferenceToken>>
+) = object : KeywordReader {
+    override fun read(reading: SchemaReading) = read(reading)
+    override fun subschemaPaths(properties: Map<String, KsonValue>) = paths(properties)
 }
+
+/** Reads [name], whose value is a schema */
+internal fun schema(name: String, keyword: (JsonSchema) -> Keyword) = schemaHolder(
+    { reading ->
+        val schema = if (name in reading) reading.jsonSchema(path(name)) else null
+        listOfNotNull(schema?.let(keyword))
+    },
+    { schemaAt(it, name) }
+)
 
 /** Reads [name], whose value must be an object of schemas */
-internal fun schemaMap(name: String, keyword: (Map<KsonString, Subschema>) -> Keyword) = KeywordReader { reading ->
-    listOfNotNull(readSchemaMap(reading, name)?.let(keyword))
-}
+internal fun schemaMap(name: String, keyword: (Map<KsonString, Subschema>) -> Keyword) = schemaHolder(
+    { reading -> listOfNotNull(readSchemaMap(reading, name)?.let(keyword)) },
+    { schemasByName(it, name) }
+)
 
 /** Reads [name], whose value must be a list of schemas */
-internal fun schemaList(name: String, keyword: (List<JsonSchema>) -> Keyword) = KeywordReader { reading ->
-    when (val value = reading[name]) {
-        null -> emptyList()
-        is KsonList -> {
-            val schemas = value.elements.indices.mapNotNull { reading.jsonSchema(path(name, it.toString())) }
-            listOf(keyword(schemas))
+internal fun schemaList(name: String, keyword: (List<JsonSchema>) -> Keyword) = schemaHolder(
+    { reading ->
+        when (val value = reading[name]) {
+            null -> emptyList()
+            is KsonList -> {
+                val schemas = value.elements.indices.mapNotNull { reading.jsonSchema(path(name, it.toString())) }
+                listOf(keyword(schemas))
+            }
+            else -> {
+                reading.error(value.location, SCHEMA_ARRAY_REQUIRED.create(name))
+                emptyList()
+            }
         }
-        else -> {
-            reading.error(value.location, SCHEMA_ARRAY_REQUIRED.create(name))
-            emptyList()
-        }
-    }
-}
+    },
+    { schemasInList(it, name) }
+)
 
 /** Reads [name], whose value must be a string or an embed block */
 internal fun stringOrEmbedBlock(name: String, keyword: (String) -> Keyword) = KeywordReader { reading ->
@@ -125,5 +148,14 @@ internal fun readSchemaMap(reading: SchemaReading, name: String): Map<KsonString
             null
         }
     }
+
+internal fun schemaAt(properties: Map<String, KsonValue>, name: String): List<List<ReferenceToken>> =
+    if (name in properties) listOf(path(name)) else emptyList()
+
+internal fun schemasByName(properties: Map<String, KsonValue>, name: String): List<List<ReferenceToken>> =
+    (properties[name] as? KsonObject)?.propertyLookup.orEmpty().keys.map { path(name, it) }
+
+internal fun schemasInList(properties: Map<String, KsonValue>, name: String): List<List<ReferenceToken>> =
+    (properties[name] as? KsonList)?.elements.orEmpty().indices.map { path(name, it.toString()) }
 
 internal fun path(vararg tokens: String): List<ReferenceToken> = tokens.map(::ReferenceToken)
