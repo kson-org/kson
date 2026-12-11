@@ -142,7 +142,7 @@ class JsonPointerGlobParser(pointerString: String) : PointerParser(pointerString
             chars == listOf(ParsedChar.Wildcard, ParsedChar.Wildcard) -> Tokens.RecursiveDescent
             chars == listOf(ParsedChar.Wildcard) -> Tokens.Wildcard
             hasGlobChars -> Tokens.GlobPattern(buildPatternString(chars))
-            else -> Tokens.Literal(buildLiteralString(chars))
+            else -> Tokens.Literal(ReferenceToken(buildLiteralString(chars)))
         }
     }
 

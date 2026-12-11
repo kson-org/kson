@@ -3,6 +3,7 @@ package org.kson.schema
 import org.kson.parser.messages.Message
 import org.kson.uri.UriReference
 import org.kson.value.navigation.json_pointer.FragmentPointer
+import org.kson.value.navigation.json_pointer.ReferenceToken
 import org.kson.value.navigation.json_pointer.fragmentPointer
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
@@ -35,8 +36,8 @@ class IndexedSchemaDocuments(
      * The location of a value: the index of its document in [documents], and the JSON Pointer tokens from that
      * document's root to the value
      */
-    private data class Place(val document: Int, val path: List<String>) {
-        fun below(tokens: List<String>) = Place(document, path + tokens)
+    private data class Place(val document: Int, val path: List<ReferenceToken>) {
+        fun below(tokens: List<ReferenceToken>) = Place(document, path + tokens)
     }
 
     /** The meta-schema, the root and the additional documents */
@@ -158,10 +159,10 @@ class IndexedSchemaDocuments(
 
     /** Returns the value at [place], or null if there is none. */
     private fun valueAt(place: Place): KsonValue? =
-        place.path.fold<String, KsonValue?>(documents[place.document].value) { value, token ->
+        place.path.fold<ReferenceToken, KsonValue?>(documents[place.document].value) { value, token ->
             when (value) {
-                is KsonObject -> value.propertyLookup[token]
-                is KsonList -> token.toIntOrNull()?.let { value.elements.getOrNull(it) }
+                is KsonObject -> value.propertyLookup[token.name]
+                is KsonList -> token.arrayIndex?.let { value.elements.getOrNull(it) }
                 else -> null
             }
         }
@@ -214,7 +215,7 @@ class IndexedSchemaDocuments(
             (keywords[$$"$ref"] as? KsonString)?.let { follow(schema, baseUri.resolve(it.value)) }
             for ((keyword, keywordValue) in keywords) {
                 for (tokens in subschemaTokensOf(keyword, keywordValue)) {
-                    register(schema.below(listOf(keyword) + tokens))
+                    register(schema.below((listOf(keyword) + tokens).map(::ReferenceToken)))
                 }
             }
         }

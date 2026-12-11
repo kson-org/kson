@@ -20,12 +20,6 @@ data class TreeNavigationResult<N>(
 )
 
 /**
- * Navigate a tree of the kind [pointer] addresses.
- *
- * Follows each token in the pointer through the tree:
- * - For object nodes: matches token against property names
- * - For array nodes: matches token as an integer index
- *
  * @return The node [pointer] names under [root], or null if navigation fails
  */
 fun <N> KsonTreeWalker<N>.navigate(root: N, pointer: TreePointer<N>): N? {
@@ -180,11 +174,11 @@ private class TreeNavigator<N>(private val walker: KsonTreeWalker<N>) {
                 currentNodes.mapNotNull { node ->
                     when (val children = walker.getChildren(node)) {
                         is NodeChildren.Object ->
-                            children.properties.firstOrNull { it.name == token.value }?.value
+                            children.properties.firstOrNull { it.name == token.referenceToken.name }?.value
 
                         is NodeChildren.Array -> {
-                            val index = token.value.toIntOrNull()
-                            if (index != null && index >= 0 && index < children.elements.size) {
+                            val index = token.referenceToken.arrayIndex
+                            if (index != null && index < children.elements.size) {
                                 children.elements[index]
                             } else {
                                 null

@@ -9,6 +9,8 @@ import kotlin.test.assertTrue
 
 class JsonPointerTest {
 
+    private fun JsonPointer.tokenNames() = tokens.map { it.name }
+
     @Test
     fun `root pointer has empty token list`() {
         val pointer = JsonPointer("")
@@ -25,56 +27,56 @@ class JsonPointerTest {
     @Test
     fun `simple property pointer`() {
         val pointer = JsonPointer("/foo")
-        assertEquals(listOf("foo"), pointer.tokens)
+        assertEquals(listOf("foo"), pointer.tokenNames())
         assertEquals("/foo", pointer.pointerString)
     }
 
     @Test
     fun `nested property pointer`() {
         val pointer = JsonPointer("/foo/bar/baz")
-        assertEquals(listOf("foo", "bar", "baz"), pointer.tokens)
+        assertEquals(listOf("foo", "bar", "baz"), pointer.tokenNames())
     }
 
     @Test
     fun `array index pointer`() {
         val pointer = JsonPointer("/users/0")
-        assertEquals(listOf("users", "0"), pointer.tokens)
+        assertEquals(listOf("users", "0"), pointer.tokenNames())
     }
 
     @Test
     fun `escaped slash in pointer`() {
         val pointer = JsonPointer("/a~1b")
-        assertEquals(listOf("a/b"), pointer.tokens)
+        assertEquals(listOf("a/b"), pointer.tokenNames())
     }
 
     @Test
     fun `escaped tilde in pointer`() {
         val pointer = JsonPointer("/m~0n")
-        assertEquals(listOf("m~n"), pointer.tokens)
+        assertEquals(listOf("m~n"), pointer.tokenNames())
     }
 
     @Test
     fun `complex escaped pointer`() {
         val pointer = JsonPointer("/foo~1bar~0baz")
-        assertEquals(listOf("foo/bar~baz"), pointer.tokens)
+        assertEquals(listOf("foo/bar~baz"), pointer.tokenNames())
     }
 
     @Test
     fun `pointer with empty tokens`() {
         val pointer = JsonPointer("//")
-        assertEquals(listOf("", ""), pointer.tokens)
+        assertEquals(listOf("", ""), pointer.tokenNames())
     }
 
     @Test
     fun `unicode characters in pointer`() {
         val pointer = JsonPointer("/你好/世界")
-        assertEquals(listOf("你好", "世界"), pointer.tokens)
+        assertEquals(listOf("你好", "世界"), pointer.tokenNames())
     }
 
     @Test
     fun `schema definition pointer`() {
         val pointer = JsonPointer("/definitions/address/properties/street")
-        assertEquals(listOf("definitions", "address", "properties", "street"), pointer.tokens)
+        assertEquals(listOf("definitions", "address", "properties", "street"), pointer.tokenNames())
     }
 
     @Test
@@ -149,55 +151,55 @@ class JsonPointerTest {
     fun `fromTokens creates simple pointer`() {
         val pointer = JsonPointer.fromTokens(listOf("foo"))
         assertEquals("/foo", pointer.pointerString)
-        assertEquals(listOf("foo"), pointer.tokens)
+        assertEquals(listOf("foo"), pointer.tokenNames())
     }
 
     @Test
     fun `fromTokens creates nested pointer`() {
         val pointer = JsonPointer.fromTokens(listOf("users", "0", "name"))
         assertEquals("/users/0/name", pointer.pointerString)
-        assertEquals(listOf("users", "0", "name"), pointer.tokens)
+        assertEquals(listOf("users", "0", "name"), pointer.tokenNames())
     }
 
     @Test
     fun `fromTokens escapes slash characters`() {
         val pointer = JsonPointer.fromTokens(listOf("a/b"))
         assertEquals("/a~1b", pointer.pointerString)
-        assertEquals(listOf("a/b"), pointer.tokens)
+        assertEquals(listOf("a/b"), pointer.tokenNames())
     }
 
     @Test
     fun `fromTokens escapes tilde characters`() {
         val pointer = JsonPointer.fromTokens(listOf("m~n"))
         assertEquals("/m~0n", pointer.pointerString)
-        assertEquals(listOf("m~n"), pointer.tokens)
+        assertEquals(listOf("m~n"), pointer.tokenNames())
     }
 
     @Test
     fun `fromTokens escapes both slash and tilde`() {
         val pointer = JsonPointer.fromTokens(listOf("a/b", "m~n"))
         assertEquals("/a~1b/m~0n", pointer.pointerString)
-        assertEquals(listOf("a/b", "m~n"), pointer.tokens)
+        assertEquals(listOf("a/b", "m~n"), pointer.tokenNames())
     }
 
     @Test
     fun `fromTokens handles empty tokens`() {
         val pointer = JsonPointer.fromTokens(listOf("", ""))
         assertEquals("//", pointer.pointerString)
-        assertEquals(listOf("", ""), pointer.tokens)
+        assertEquals(listOf("", ""), pointer.tokenNames())
     }
 
     @Test
     fun `fromTokens round-trips with tokens property`() {
         val originalTokens = listOf("users", "0", "roles", "admin")
         val pointer = JsonPointer.fromTokens(originalTokens)
-        assertEquals(originalTokens, pointer.tokens)
+        assertEquals(originalTokens, pointer.tokenNames())
     }
 
     @Test
     fun `fromTokens round-trips with special characters`() {
         val originalTokens = listOf("a/b", "m~n", "x~1y")
         val pointer = JsonPointer.fromTokens(originalTokens)
-        assertEquals(originalTokens, pointer.tokens)
+        assertEquals(originalTokens, pointer.tokenNames())
     }
 }

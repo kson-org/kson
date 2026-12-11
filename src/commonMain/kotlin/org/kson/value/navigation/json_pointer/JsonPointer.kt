@@ -20,10 +20,11 @@ package org.kson.value.navigation.json_pointer
  */
 class JsonPointer(pointerString: String) : BaseJsonPointer(JsonPointerParser(pointerString)) {
 
-    override val tokens: List<String>
+    /** The reference tokens, in order from the document root.  Empty for the root pointer (""). */
+    val tokens: List<ReferenceToken>
         get() = rawTokens.map {
             when (it) {
-                is PointerParser.Tokens.Literal -> it.value
+                is PointerParser.Tokens.Literal -> it.referenceToken
                 else -> throw UnsupportedOperationException("JsonPointer only supports 'literal' tokens")
             }
         }
