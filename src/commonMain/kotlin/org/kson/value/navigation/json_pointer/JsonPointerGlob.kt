@@ -28,7 +28,7 @@ package org.kson.value.navigation.json_pointer
 @ExperimentalJsonPointerGlobLanguage
 class JsonPointerGlob(pointerString: String) : BaseJsonPointer(JsonPointerGlobParser(pointerString)) {
 
-    override val tokens: List<String>
+    val tokens: List<String>
         get() = rawTokens.map {
             when (it) {
                 is PointerParser.Tokens.Literal -> escapeGlobSpecialChars(it.value)

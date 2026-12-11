@@ -7,6 +7,7 @@ import org.kson.value.navigation.json_pointer.GlobMatcher
 import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.value.navigation.json_pointer.JsonPointerGlob
 import org.kson.value.navigation.json_pointer.PointerParser
+import org.kson.value.navigation.json_pointer.ReferenceToken
 
 /**
  * Result of navigating to a location in a tree.
@@ -20,12 +21,6 @@ data class TreeNavigationResult<N>(
 )
 
 /**
- * Navigate a tree of the kind [pointer] addresses.
- *
- * Follows each token in the pointer through the tree:
- * - For object nodes: matches token against property names
- * - For array nodes: matches token as an integer index
- *
  * @return The node [pointer] names under [root], or null if navigation fails
  */
 fun <N> KsonTreeWalker<N>.navigate(root: N, pointer: TreePointer<N>): N? {
@@ -183,8 +178,8 @@ private class TreeNavigator<N>(private val walker: KsonTreeWalker<N>) {
                             children.properties.firstOrNull { it.name == token.value }?.value
 
                         is NodeChildren.Array -> {
-                            val index = token.value.toIntOrNull()
-                            if (index != null && index >= 0 && index < children.elements.size) {
+                            val index = ReferenceToken(token.value).arrayIndex
+                            if (index != null && index < children.elements.size) {
                                 children.elements[index]
                             } else {
                                 null

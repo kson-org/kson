@@ -22,19 +22,6 @@ abstract class BaseJsonPointer(parser: PointerParser) {
      */
     val rawTokens: List<Tokens>
 
-    /**
-     * The parsed reference tokens as strings.
-     * This is a convenience property that converts tokens to their string representation:
-     * - Literal -> the literal value (escaping depends on subclass)
-     * - Wildcard -> "*"
-     * - RecursiveDescent -> "**"
-     * - GlobPattern -> the pattern string
-     * Empty list for root pointer ("").
-     *
-     * Subclasses must implement to provide appropriate escaping behavior for literals.
-     */
-    abstract val tokens: List<String>
-
     init {
         when (val result = parser.parse()) {
             is ParseResult.Success -> {

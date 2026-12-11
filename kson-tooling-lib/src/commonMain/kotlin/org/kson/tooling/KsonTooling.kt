@@ -129,7 +129,7 @@ object KsonTooling {
         val documentPointer = KsonValuePathBuilder(schema, Coordinates(line, column)).buildTreePointerToPosition() ?: return emptyList()
 
         // Return early if we are not in a $ref string
-        if( documentPointer.pointer.tokens.lastOrNull() != $$"$ref") { return emptyList() }
+        if( documentPointer.pointer.tokens.lastOrNull()?.name != $$"$ref") { return emptyList() }
 
         // Navigate to the node at the cursor position
         val nodeAtPosition = AstNodeWalker.navigate(schemaAst, documentPointer) ?: return emptyList()
