@@ -31,7 +31,7 @@ class JsonPointerGlob(pointerString: String) : BaseJsonPointer(JsonPointerGlobPa
     val tokens: List<String>
         get() = rawTokens.map {
             when (it) {
-                is PointerParser.Tokens.Literal -> escapeGlobSpecialChars(it.value)
+                is PointerParser.Tokens.Literal -> escapeGlobSpecialChars(it.referenceToken.name)
                 is PointerParser.Tokens.Wildcard -> "*"
                 is PointerParser.Tokens.RecursiveDescent -> "**"
                 is PointerParser.Tokens.GlobPattern -> it.pattern

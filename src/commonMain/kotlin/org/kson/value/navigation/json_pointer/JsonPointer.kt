@@ -24,7 +24,7 @@ class JsonPointer(pointerString: String) : BaseJsonPointer(JsonPointerParser(poi
     val tokens: List<ReferenceToken>
         get() = rawTokens.map {
             when (it) {
-                is PointerParser.Tokens.Literal -> ReferenceToken(it.value)
+                is PointerParser.Tokens.Literal -> it.referenceToken
                 else -> throw UnsupportedOperationException("JsonPointer only supports 'literal' tokens")
             }
         }

@@ -7,7 +7,6 @@ import org.kson.value.navigation.json_pointer.GlobMatcher
 import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.value.navigation.json_pointer.JsonPointerGlob
 import org.kson.value.navigation.json_pointer.PointerParser
-import org.kson.value.navigation.json_pointer.ReferenceToken
 
 /**
  * Result of navigating to a location in a tree.
@@ -175,10 +174,10 @@ private class TreeNavigator<N>(private val walker: KsonTreeWalker<N>) {
                 currentNodes.mapNotNull { node ->
                     when (val children = walker.getChildren(node)) {
                         is NodeChildren.Object ->
-                            children.properties.firstOrNull { it.name == token.value }?.value
+                            children.properties.firstOrNull { it.name == token.referenceToken.name }?.value
 
                         is NodeChildren.Array -> {
-                            val index = ReferenceToken(token.value).arrayIndex
+                            val index = token.referenceToken.arrayIndex
                             if (index != null && index < children.elements.size) {
                                 children.elements[index]
                             } else {
