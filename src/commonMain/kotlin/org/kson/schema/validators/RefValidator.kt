@@ -88,5 +88,5 @@ internal class RefValidator(
 /** The last token of a `$ref` fragment that is a rooted JSON Pointer, else `null`. */
 private fun pointerTail(refString: String): String? {
     val pointer = (UriReference.parse(refString).fragmentPointer() as? FragmentPointer.Valid)?.pointer ?: return null
-    return pointer.tokens.lastOrNull()?.ifBlank { null }
+    return pointer.tokens.lastOrNull()?.name?.ifBlank { null }
 }
