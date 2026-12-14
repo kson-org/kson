@@ -1,6 +1,8 @@
 import {
     ServerRequestHandler,
     DocumentFormattingParams,
+    DocumentOnTypeFormattingParams,
+    RequestHandler,
     TextEdit,
     DidOpenTextDocumentParams,
     NotificationHandler,
@@ -107,6 +109,10 @@ export class ConnectionStub extends BoilerplateConnectionStub {
 
     override onDocumentFormatting(handler: ServerRequestHandler<DocumentFormattingParams, TextEdit[] | undefined | null, never, void>): Disposable {
         this.formattingHandler = handler;
+        return NOOP_DISPOSABLE;
+    }
+
+    override onDocumentOnTypeFormatting(_handler: RequestHandler<DocumentOnTypeFormattingParams, TextEdit[] | undefined | null, void>): Disposable {
         return NOOP_DISPOSABLE;
     }
 
