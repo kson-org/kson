@@ -687,7 +687,7 @@ class SchemaDocumentIndexTest {
     }
 
     @Test
-    fun resolvesIdsAndRefsInsideAReferencedSchemaUnderItsId() {
+    fun resolvesIdsAndRefsAtAnyDepthInsideAReferencedSchemaUnderItsId() {
         val extension = $$"""
             extension:
               makesOuterASchema:
@@ -695,9 +695,11 @@ class SchemaDocumentIndexTest {
                 .
               outer:
                 '$id': 'http://x.test/outer/'
-                inner:
-                  '$id': 'inner.json'
-                  title: inner
+                middle:
+                  inner:
+                    '$id': 'inner.json'
+                    title: inner
+                    .
                   .
                 link:
                   '$ref': '#/extension/target'
@@ -709,7 +711,7 @@ class SchemaDocumentIndexTest {
         """.trimIndent()
         // `outer` becomes a schema after `inner` and `link` are read in the first order, and before in the second
         val refs = listOf(
-            "#/extension/outer/inner",
+            "#/extension/outer/middle/inner",
             "#/extension/outer/link",
             "#/extension/makesOuterASchema"
         )
