@@ -7,15 +7,22 @@ import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 /**
  * Tests for how [SchemaDocumentIndex] indexes schemas and resolves `$ref`s among them.
  */
 class SchemaDocumentIndexTest {
+
+    /** The parts of a [ResolvedRef] these tests compare */
+    private data class Resolved(val title: String?, val baseUri: String, val endsAtUnresolvedRef: Boolean = false) {
+        constructor(resolved: ResolvedRef) : this(
+            ((resolved.resolvedValue as KsonObject).propertyLookup["title"] as? KsonString)?.value,
+            resolved.resolvedValueBaseUri.toString(),
+            resolved.endsAtUnresolvedRef
+        )
+    }
 
     private fun value(source: String): KsonObject = KsonCore.parseToAst(source).ksonValue as KsonObject
 
@@ -25,33 +32,16 @@ class SchemaDocumentIndexTest {
         return schemaDocumentIndex.resolveRef(ref, schemaDocumentIndex.rootBaseUri)
     }
 
-    private fun resolve(schema: String): ResolvedRef {
-        val root = value(schema)
-        val properties = root.propertyLookup.getValue("properties") as KsonObject
-        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
-        val field = ResolvedRef(root, schemaDocumentIndex.rootBaseUri)
-            .descend(listOf(properties, properties.propertyLookup.getValue("field")))
-        return schemaDocumentIndex.resolveRefIfPresent(field.resolvedValue, field.resolvedValueBaseUri)
-    }
-
-    /** Resolves [schema]'s property `field`, returning its `title` and base URI. */
-    private fun resolveField(schema: String): Pair<String?, String> = titleAndBaseUri(resolve(schema))
-
-    /** Resolves [schema]'s root, read under the URI it was retrieved from, returning its `title` and base URI. */
-    private fun resolveRoot(schema: String): Pair<String?, String> {
+    /** Resolves the `$ref` of the value at [pointer] in [schema], following any chain of `$ref`s */
+    private fun resolveRefAt(schema: String, pointer: String): Resolved {
         val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value(schema)))
-        return titleAndBaseUri(
-            schemaDocumentIndex.resolveRefIfPresent(schemaDocumentIndex.root.value, schemaDocumentIndex.rootBaseUri)
-        )
+        val resolution = schemaDocumentIndex.resolveRef("#$pointer", schemaDocumentIndex.rootBaseUri)
+        val holder = assertIs<RefResolution.Found>(resolution, "no value at $pointer").target
+        return Resolved(schemaDocumentIndex.resolveRefIfPresent(holder.resolvedValue, holder.resolvedValueBaseUri))
     }
 
-    private fun titleAndBaseUri(resolved: ResolvedRef): Pair<String?, String> {
-        val title = (resolved.resolvedValue as KsonObject).propertyLookup["title"] as? KsonString
-        return title?.value to resolved.resolvedValueBaseUri.toString()
-    }
-
-    /** Whether resolving [schema]'s property `field` ends at a `$ref` it couldn't follow. */
-    private fun endsAtUnresolvedRef(schema: String): Boolean = resolve(schema).endsAtUnresolvedRef
+    /** The schema this resolution found */
+    private fun RefResolution.found(): Resolved = Resolved(assertIs<RefResolution.Found>(this).target)
 
     @Test
     fun followsAChainOfRefs() {
@@ -70,8 +60,7 @@ class SchemaDocumentIndexTest {
               second:
                 title: second
         """.trimIndent()
-        assertEquals("second" to "", resolveField(schema))
-        assertFalse(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved("second", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -100,7 +89,10 @@ class SchemaDocumentIndexTest {
               second:
                 title: 'root second'
         """.trimIndent()
-        assertEquals("outer second" to "http://example.com/outer.json", resolveField(schema))
+        assertEquals(
+            Resolved("outer second", "http://example.com/outer.json"),
+            resolveRefAt(schema, "/properties/field")
+        )
     }
 
     @Test
@@ -122,8 +114,7 @@ class SchemaDocumentIndexTest {
                 '$ref': '#/$defs/first'
                 title: second
         """.trimIndent()
-        assertEquals("second" to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved("second", "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -140,8 +131,7 @@ class SchemaDocumentIndexTest {
                 '$ref': '#/$defs/missing'
                 title: first
         """.trimIndent()
-        assertEquals("first" to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved("first", "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -158,8 +148,7 @@ class SchemaDocumentIndexTest {
                 '$ref': '#/$defs/a~2b'
                 title: first
         """.trimIndent()
-        assertEquals("first" to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved("first", "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -191,7 +180,7 @@ class SchemaDocumentIndexTest {
               café:
                 title: café
         """.trimIndent()
-        assertEquals("café" to "", resolveField(schema))
+        assertEquals(Resolved("café", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -231,7 +220,7 @@ class SchemaDocumentIndexTest {
                   target:
                     title: 'other target'
         """.trimIndent()
-        assertEquals("other target" to "other.json", resolveField(schema))
+        assertEquals(Resolved("other target", "other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -252,7 +241,7 @@ class SchemaDocumentIndexTest {
                     '$id': '#anchored'
                     title: anchored
         """.trimIndent()
-        assertEquals("anchored" to "http://example.com/other.json", resolveField(schema))
+        assertEquals(Resolved("anchored", "http://example.com/other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -270,8 +259,7 @@ class SchemaDocumentIndexTest {
                 '$id': target
                 title: target
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -288,8 +276,7 @@ class SchemaDocumentIndexTest {
                 '$id': 'a:b'
                 title: target
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -306,8 +293,7 @@ class SchemaDocumentIndexTest {
                 '$id': 'http://example.com/target.json'
                 title: target
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -326,8 +312,7 @@ class SchemaDocumentIndexTest {
               other:
                 title: other
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -350,7 +335,7 @@ class SchemaDocumentIndexTest {
               other:
                 title: other
         """.trimIndent()
-        assertEquals("target" to "", resolveField(schema))
+        assertEquals(Resolved("target", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -380,7 +365,7 @@ class SchemaDocumentIndexTest {
                     '$id': 'http://x.test/shared.json'
                     title: deep
         """.trimIndent()
-        assertEquals("deep" to "", resolveField(schema))
+        assertEquals(Resolved("deep", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -404,7 +389,7 @@ class SchemaDocumentIndexTest {
                 '$id': 'http://x.test/shared.json'
                 title: 'shallow later'
         """.trimIndent()
-        assertEquals("deep" to "", resolveField(schema))
+        assertEquals(Resolved("deep", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -430,7 +415,7 @@ class SchemaDocumentIndexTest {
                     '$id': 'http://x.test/shared.json'
                     title: second
             """.trimIndent()
-            assertEquals("second" to "", resolveField(schema), "refs in order $refs")
+            assertEquals(Resolved("second", ""), resolveRefAt(schema, "/properties/field"), "refs in order $refs")
         }
     }
 
@@ -447,8 +432,7 @@ class SchemaDocumentIndexTest {
 
         val resolution = schemaDocumentIndex.resolveRef("http://x.test/shared.json", schemaDocumentIndex.rootBaseUri)
 
-        val shared = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("second" to "http://x.test/second.json", titleAndBaseUri(shared))
+        assertEquals(Resolved("second", "http://x.test/second.json"), resolution.found())
     }
 
     @Test
@@ -468,8 +452,7 @@ class SchemaDocumentIndexTest {
 
         val resolution = schemaDocumentIndex.resolveRef("file:///other.json", schemaDocumentIndex.rootBaseUri)
 
-        val other = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("supplied" to "file:///other.json", titleAndBaseUri(other))
+        assertEquals(Resolved("supplied", "file:///other.json"), resolution.found())
     }
 
     @Test
@@ -485,18 +468,13 @@ class SchemaDocumentIndexTest {
 
         val resolution = schemaDocumentIndex.resolveRef("file:///root.json", schemaDocumentIndex.rootBaseUri)
 
-        val root = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("root" to "file:///root.json", titleAndBaseUri(root))
+        assertEquals(Resolved("root", "file:///root.json"), resolution.found())
     }
 
     @Test
     fun resolvesTheMetaSchemaUriToTheBuiltInOne() {
-        val schema = $$"""
-            properties:
-              field:
-                '$ref': 'http://json-schema.org/draft-07/schema#'
-        """.trimIndent()
-        assertSame(KsonDraft7MetaSchema.schemaValue, resolve(schema).resolvedValue)
+        val resolution = resolveRef("{}", "http://json-schema.org/draft-07/schema#")
+        assertSame(KsonDraft7MetaSchema.schemaValue, assertIs<RefResolution.Found>(resolution).target.resolvedValue)
     }
 
     @Test
@@ -511,11 +489,11 @@ class SchemaDocumentIndexTest {
         val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
         val baseUri = UriReference.parse("http://json-schema.org/draft-07/schema")
 
-        val mine = assertIs<RefResolution.Found>(schemaDocumentIndex.resolveRef("#/definitions/mine", baseUri)).target
-        val self = assertIs<RefResolution.Found>(schemaDocumentIndex.resolveRef("#", baseUri)).target
+        val mine = schemaDocumentIndex.resolveRef("#/definitions/mine", baseUri)
+        val self = schemaDocumentIndex.resolveRef("#", baseUri)
 
-        assertEquals("mine" to "http://json-schema.org/draft-07/schema", titleAndBaseUri(mine))
-        assertEquals("root" to "", titleAndBaseUri(self))
+        assertEquals(Resolved("mine", "http://json-schema.org/draft-07/schema"), mine.found())
+        assertEquals(Resolved("root", ""), self.found())
     }
 
     @Test
@@ -527,8 +505,7 @@ class SchemaDocumentIndexTest {
 
         val resolution = schemaDocumentIndex.resolveRef(KsonDraft7MetaSchema.ID, schemaDocumentIndex.rootBaseUri)
 
-        val metaSchema = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("custom" to KsonDraft7MetaSchema.ID, titleAndBaseUri(metaSchema))
+        assertEquals(Resolved("custom", KsonDraft7MetaSchema.ID), resolution.found())
     }
 
     @Test
@@ -549,8 +526,7 @@ class SchemaDocumentIndexTest {
             schemaDocumentIndex.rootBaseUri
         )
 
-        val custom = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("custom" to "http://json-schema.org/draft-07/schema", titleAndBaseUri(custom))
+        assertEquals(Resolved("custom", "http://json-schema.org/draft-07/schema"), resolution.found())
     }
 
     @Test
@@ -634,8 +610,7 @@ class SchemaDocumentIndexTest {
               other:
                 title: other
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -655,7 +630,7 @@ class SchemaDocumentIndexTest {
                     '$id': 'nested.json'
                     title: nested
         """.trimIndent()
-        assertEquals("nested" to "http://example.com/holder/", resolveField(schema))
+        assertEquals(Resolved("nested", "http://example.com/holder/"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -679,7 +654,7 @@ class SchemaDocumentIndexTest {
             definitions:
               other: {}
         """.trimIndent()
-        assertEquals("target" to "http://example.com/root.json", resolveField(schema))
+        assertEquals(Resolved("target", "http://example.com/root.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -699,7 +674,7 @@ class SchemaDocumentIndexTest {
                   inner:
                     title: inner
         """.trimIndent()
-        assertEquals("inner" to "http://example.com/root.json", resolveField(schema))
+        assertEquals(Resolved("inner", "http://example.com/root.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -718,7 +693,7 @@ class SchemaDocumentIndexTest {
                 x:
                   title: x
         """.trimIndent()
-        assertEquals("x" to "http://example.com/root.json", resolveField(schema))
+        assertEquals(Resolved("x", "http://example.com/root.json"), resolveRefAt(schema, "/properties/field"))
         assertEquals(RefResolution.NotFound, resolveRef(schema, "http://example.com/deep.json"))
     }
 
@@ -757,9 +732,13 @@ class SchemaDocumentIndexTest {
                         title: target
             """.trimIndent()
             val order = "refs in order $refs"
-            assertEquals("target" to "http://example.com/outer/", resolveField(schema), order)
-            val inner = assertIs<RefResolution.Found>(resolveRef(schema, "http://example.com/outer/inner.json"), order)
-            assertEquals("inner" to "http://example.com/outer/", titleAndBaseUri(inner.target), order)
+            assertEquals(
+                Resolved("target", "http://example.com/outer/"),
+                resolveRefAt(schema, "/properties/field"),
+                order
+            )
+            val inner = resolveRef(schema, "http://example.com/outer/inner.json").found()
+            assertEquals(Resolved("inner", "http://example.com/outer/"), inner, order)
             assertEquals(RefResolution.NotFound, resolveRef(schema, "inner.json"), order)
         }
     }
@@ -782,7 +761,7 @@ class SchemaDocumentIndexTest {
                   a:
                     title: a
         """.trimIndent()
-        assertEquals("a" to "http://example.com/sub/other.json", resolveField(schema))
+        assertEquals(Resolved("a", "http://example.com/sub/other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -800,7 +779,7 @@ class SchemaDocumentIndexTest {
                   a:
                     title: a
         """.trimIndent()
-        assertEquals("a" to "sub/other.json", resolveField(schema))
+        assertEquals(Resolved("a", "sub/other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -818,7 +797,7 @@ class SchemaDocumentIndexTest {
                 '$id': 'other.json'
                 title: other
         """.trimIndent()
-        assertEquals("other" to "sub/root.json", resolveField(schema))
+        assertEquals(Resolved("other", "sub/root.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -831,7 +810,7 @@ class SchemaDocumentIndexTest {
               target:
                 title: target
         """.trimIndent()
-        assertEquals("target" to "", resolveRoot(schema))
+        assertEquals(Resolved("target", ""), resolveRefAt(schema, ""))
     }
 
     @Test
@@ -848,7 +827,7 @@ class SchemaDocumentIndexTest {
                 '$id': 'other.json#'
                 title: other
         """.trimIndent()
-        assertEquals("other" to "", resolveField(schema))
+        assertEquals(Resolved("other", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -866,7 +845,7 @@ class SchemaDocumentIndexTest {
                   target:
                     title: target
         """.trimIndent()
-        assertEquals("target" to "other.json", resolveField(schema))
+        assertEquals(Resolved("target", "other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -885,7 +864,10 @@ class SchemaDocumentIndexTest {
                   target:
                     title: target
         """.trimIndent()
-        assertEquals("target" to "http://example.com/shared/defs.json", resolveField(schema))
+        assertEquals(
+            Resolved("target", "http://example.com/shared/defs.json"),
+            resolveRefAt(schema, "/properties/field")
+        )
     }
 
     @Test
@@ -903,7 +885,7 @@ class SchemaDocumentIndexTest {
                 '$id': 'http://other.example/target.json'
                 title: target
         """.trimIndent()
-        assertEquals("target", resolveField(schema).first)
+        assertEquals(Resolved("target", "http://example.com/root.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -924,6 +906,9 @@ class SchemaDocumentIndexTest {
                     '$id': 'urn:example:target'
                     title: target
         """.trimIndent()
-        assertEquals("target", resolveField(schema).first)
+        assertEquals(
+            Resolved("target", "http://example.com/nested/nested.json"),
+            resolveRefAt(schema, "/properties/field")
+        )
     }
 }
