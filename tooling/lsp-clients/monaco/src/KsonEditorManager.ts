@@ -97,6 +97,7 @@ export async function createKsonEditor(
             automaticLayout: true,
             minimap: { enabled: false },
             'semanticHighlighting.enabled': true,
+            formatOnType: true,
             ...options?.editorOptions,
         });
         disposables.push(editor);

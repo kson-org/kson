@@ -257,3 +257,56 @@ describe('KsonLspBridge.registerCompletionProvider — completion context', () =
         bridge.dispose();
     });
 });
+
+describe('KsonLspBridge.registerOnTypeFormattingProvider', () => {
+    const model = {
+        uri: { toString: () => 'file:///doc.kson' },
+        getValue: () => '- one: val\n',
+        onDidChangeContent: () => ({ dispose: () => {} }),
+    };
+
+    function attach(capabilities: ServerCapabilities) {
+        const worker = new WorkerStub();
+        const bridge = new KsonLspBridge(worker as unknown as Worker);
+        bridge.attachToEditor(
+            { getModel: () => model } as unknown as Parameters<KsonLspBridge['attachToEditor']>[0],
+            'kson',
+            capabilities,
+        );
+        return { worker, bridge };
+    }
+
+    it('triggers on the characters the server advertises and asks the server for edits', async () => {
+        const { worker, bridge } = attach({
+            documentOnTypeFormattingProvider: { firstTriggerCharacter: '\n', moreTriggerCharacter: ['-'] },
+        });
+
+        const provider = monacoStubLanguages.__getOnTypeFormattingProvider('kson');
+        expect(provider?.autoFormatTriggerCharacters).toEqual(['\n', '-']);
+
+        // ENTER after `- one: val` leaves the cursor at the start of line 2 (Monaco counts from 1)
+        const pending = provider!.provideOnTypeFormattingEdits(
+            model, { lineNumber: 2, column: 1 }, '\n', { tabSize: 2, insertSpaces: true },
+        );
+        worker.respondTo('textDocument/onTypeFormatting');
+        await pending;
+
+        const request = worker.posted.find((m) => m.method === 'textDocument/onTypeFormatting');
+        expect(request?.params).toEqual({
+            textDocument: { uri: 'file:///doc.kson' },
+            position: { line: 1, character: 0 },
+            ch: '\n',
+            options: { tabSize: 2, insertSpaces: true },
+        });
+
+        bridge.dispose();
+    });
+
+    it('does not register when the server does not advertise on-type formatting', () => {
+        const { bridge } = attach({});
+
+        expect(monacoStubLanguages.__getOnTypeFormattingProvider('kson')).toBeUndefined();
+
+        bridge.dispose();
+    });
+});
