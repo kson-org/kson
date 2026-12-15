@@ -485,8 +485,8 @@ internal object SchemaParser {
     ): JsonSchemaValidator? {
         val itemsValue = schemaProperties["items"] ?: return null
         if (itemsValue is KsonList) {
-            val tupleSchemas = itemsValue.elements.mapNotNull {
-                parseSchemaElement(it, messageSink, updatedBaseUri, schemaDocumentIndex) as? JsonSchema
+            val tupleSchemas = itemsValue.elements.map {
+                parseSchemaElement(it, messageSink, updatedBaseUri, schemaDocumentIndex)
             }
             val additionalItems = parseAdditionalItemsValidator(
                 schemaProperties, tupleSchemas.size, messageSink, updatedBaseUri, schemaDocumentIndex

@@ -7,6 +7,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonArrayValidator
 import org.kson.schema.JsonSchema
+import org.kson.schema.Subschema
 import org.kson.validation.SourceContext
 
 internal class ItemsValidator(private val itemsValidator: LeadingItemsValidator, private val additionalItemsValidator: AdditionalItemsValidator?) : JsonArrayValidator() {
@@ -29,13 +30,14 @@ internal sealed interface LeadingItemsValidator {
     fun validateArray(list: KsonList, messageSink: MessageSink, sourceContext: SourceContext): Int
 }
 
-internal data class LeadingItemsTupleValidator(private val schemas: List<JsonSchema>) : LeadingItemsValidator {
+internal data class LeadingItemsTupleValidator(private val schemas: List<Subschema>) : LeadingItemsValidator {
     override fun validateArray(list: KsonList, messageSink: MessageSink, sourceContext: SourceContext): Int {
         for (i in schemas.indices) {
             if (i >= list.elements.size) {
                 break
             }
-            schemas[i].validate(list.elements[i], messageSink, sourceContext)
+            val schema = schemas[i]
+            if (schema is JsonSchema) schema.validate(list.elements[i], messageSink, sourceContext)
         }
         return schemas.size
     }
