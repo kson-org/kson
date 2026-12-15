@@ -125,6 +125,22 @@ class PinsTest {
     }
 
     @Test
+    fun aPropertyPinnedTwiceIsPinnedToTheValuesBothPinsAdmit() {
+        val branches = branchesOf(
+            """
+                oneOf:
+                  - properties:
+                      kind: { const: circle, enum: [circle, ellipse] }
+                  - properties:
+                      kind: { const: square }
+            """.trimIndent()
+        )
+
+        assertPinned(Pins.ofAll(branches, kson("kind: circle")), branches = listOf(0))
+        assertNone(Pins.ofAll(branches, kson("kind: ellipse")), "kind" to listOf("circle", "square"))
+    }
+
+    @Test
     fun pinsAreReadThroughARefAndAllOf() {
         val branches = branchesOf(
             $$"""
@@ -599,8 +615,8 @@ class PinsTest {
         val typeIsNoValidator = unionWithKindRef("A: { type: string, const: circle }")
         assertPinned(Pins.ofAll(typeIsNoValidator, kson("kind: circle")), branches = listOf(0))
 
-        val twoValidators = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
-        assertCandidates(Pins.ofAll(twoValidators, kson("kind: circle")), branches = listOf(0))
+        val enumBesideMinLength = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
+        assertPinned(Pins.ofAll(enumBesideMinLength, kson("kind: circle")), branches = listOf(0))
     }
 
     @Test

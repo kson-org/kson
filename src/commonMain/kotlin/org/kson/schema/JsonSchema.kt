@@ -149,8 +149,9 @@ internal class JsonObjectSchema(
       (propertySchema as? JsonObjectSchema)?.pinnedValues()?.let { name.value to it }
     }.toMap()
 
-  /** The values this schema's lone validator restricts its target to, or `null` if it doesn't pin. */
-  internal fun pinnedValues(): Set<KsonValue>? = schemaValidators.singleOrNull()?.pinnedValues()
+  /** The values allowed by all of this schema's validators that pin, or `null` if none of them pins */
+  internal fun pinnedValues(): Set<KsonValue>? =
+    schemaValidators.mapNotNull { it.pinnedValues() }.reduceOrNull { pinned, next -> pinned intersect next }
 
   private fun ownRequiredProperties(): Set<String> =
     schemaValidators.filterIsInstance<RequiredValidator>()
