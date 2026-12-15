@@ -164,6 +164,7 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
      *     - `a: Jo<caret>hn`
      * - at anything else: [CaretSite.InGap], on [node], editing it and replacing nothing
      *     - `a: <caret>{b: 1}`: on the inner object, which is `/a` (the colon is outside it)
+     *     - `a: [- <caret>]`: on the outer list, but editing the dash's empty item, `/a/0/0`
      */
     private fun siteAtToken(token: Token, node: TreeNavigationResult<AstNode>): CaretSite {
         val colon = token.takeIf { it.tokenType == TokenType.COLON }
@@ -177,8 +178,15 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
         return if (children is NodeChildren.Leaf) {
             CaretSite.OnValue(pointer, AstNodeWalker.getLocation(node.value))
         } else {
-            CaretSite.InGap(pointer, CaretSite.Editing(pointer, null))
+            CaretSite.InGap(pointer, editingEmptyItemBeforeCloser(token) ?: CaretSite.Editing(pointer, null))
         }
+    }
+
+    /** Editing the empty item whose dash comes right before [closer]: `[- <caret>]`.  Null when there isn't one. */
+    private fun editingEmptyItemBeforeCloser(closer: Token): CaretSite.Editing? {
+        if (closer.tokenType !in CONTAINER_CLOSERS) return null
+        val listDash = tokenBefore(closer)?.takeIf { it.tokenType == TokenType.LIST_DASH } ?: return null
+        return nodeOfToken(listDash, caretIsAtToken = false)?.let(::editingAt)
     }
 
     /**

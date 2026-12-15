@@ -660,6 +660,27 @@ class CaretSiteTest {
     }
 
     @Test
+    fun testEditing_emptyDashItemBeforeCloser() {
+        // a dash inside brackets starts a list of its own, so the caret is writing that list's item, with or without
+        // a space before the closer
+        assertEditingAtCaret("tags: [- <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "0", "0")))
+        assertEditingAtCaret("tags: [- <caret> ]", expectedPath = JsonPointer.fromTokens(listOf("tags", "0", "0")))
+        assertEditingAtCaret("tags: [red, - <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "1", "0")))
+        assertEditingAtCaret("tags: [- red\n - <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags", "0", "1")))
+        assertEditingAtCaret("grid: <- - <caret>>", expectedPath = JsonPointer.fromTokens(listOf("grid", "0", "0")))
+        assertEditingAtCaret("{a: {b: - <caret>}}", expectedPath = JsonPointer.fromTokens(listOf("a", "b", "0")))
+        // an opener after the dash starts the item's own value, so the item isn't empty
+        assertEditingAtCaret("tags: - <caret>[red]", expectedPath = JsonPointer.fromTokens(listOf("tags", "0")))
+    }
+
+    @Test
+    fun testEditing_emptyDashItemBeforeCloser_leavesOnUnchanged() {
+        // touching the closer, the caret is on the outer list; with a space between them, it's on nothing
+        assertOnAtCaret("tags: [- <caret>]", expectedPath = JsonPointer.fromTokens(listOf("tags")))
+        assertOnAtCaret("tags: [- <caret> ]", expectedPath = null)
+    }
+
+    @Test
     fun testEditing_notANewItemOfBracketList() {
         // outside the brackets, before an item, in a list without brackets, or after an object without braces
         // (where a key typed would join that object), the caret is still editing the list

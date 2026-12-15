@@ -785,6 +785,25 @@ class SchemaCompletionLocationTest {
     }
 
     @Test
+    fun testArrayItemCompletionsAtAnEmptyDashInBracketListFollowTheInnerList() {
+        // `[- red]` is `[[red]]`: a value typed after the dash goes in a list of its own
+        val schema = """
+            {
+                type: object
+                properties: {
+                    tags: { type: array, items: { enum: ["red", "green"] } }
+                    grid: { type: array, items: { type: array, items: { enum: ["x1", "x2"] } } }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "tags: [- <caret>]", emptySet())
+        assertCompletionLabels(schema, "tags: [red, - <caret>]", emptySet())
+        assertCompletionLabels(schema, "grid: [- <caret>]", setOf("x1", "x2"))
+        assertCompletionLabels(schema, "grid: [- <caret> ]", setOf("x1", "x2"))
+    }
+
+    @Test
     fun testNoArrayItemCompletionsWhereABracketListItemWouldNotBeNew() {
         // Before an existing item, or in a list without brackets, a value typed at the caret wouldn't be a new
         // item at the end (or wouldn't parse), so nothing is offered
