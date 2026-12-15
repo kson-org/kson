@@ -37,9 +37,6 @@ private val KEY_CAN_FOLLOW =
 private val PROPERTY_CAN_PRECEDE =
     setOf(TokenType.WHITESPACE, TokenType.EOF, TokenType.CURLY_BRACE_R, TokenType.SQUARE_BRACKET_R, TokenType.COMMA)
 
-/** The key [KeyPlacement.keyLandsIn] splices in to see where an inserted key would land */
-private const val PROBE_KEY = "probe"
-
 /** Where a key inserted at [caret] in [document] would go */
 private class KeyPlacement(private val document: ToolingDocument, private val caret: Coordinates) {
     fun newKeySite(objectPointer: TreePointer<AstNode>): NewKeySite? {
@@ -89,15 +86,16 @@ private class KeyPlacement(private val document: ToolingDocument, private val ca
      */
     private fun keyLandsIn(objectPointer: TreePointer<AstNode>, replaced: Location): Boolean {
         val content = document.content
+        val probeKey = "probe"
         val probe = KsonCore.parseToAst(
-            content.substring(0, replaced.startOffset) + "$PROBE_KEY: 0" + content.substring(replaced.endOffset),
+            content.substring(0, replaced.startOffset) + "$probeKey: 0" + content.substring(replaced.endOffset),
             CoreCompileConfig(sourceContext = document.sourceContext)
         )
         if (probe.hasErrors()) return false
         val probeRoot = (probe.ast as? KsonRootImpl)?.rootNode ?: return false
-        val probeValue = Coordinates(replaced.start.line, replaced.start.column + "$PROBE_KEY: ".length)
+        val probeValue = Coordinates(replaced.start.line, replaced.start.column + "$probeKey: ".length)
         // The probe's tree keeps duplicate keys, so a key already named like the probe can't hide it
         val landedAt = AstNodeWalker.navigateToLocationWithPointer(probeRoot, probeValue)?.pointerFromRoot
-        return landedAt == objectPointer.child(PROBE_KEY)
+        return landedAt == objectPointer.child(probeKey)
     }
 }
