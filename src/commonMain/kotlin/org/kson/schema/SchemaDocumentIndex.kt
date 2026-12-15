@@ -1,5 +1,6 @@
 package org.kson.schema
 
+import org.kson.parser.MessageSink
 import org.kson.parser.messages.Message
 import org.kson.uri.UriReference
 import org.kson.value.navigation.json_pointer.FragmentPointer
@@ -33,8 +34,13 @@ class SchemaDocumentIndex(
         fun below(tokens: List<ReferenceToken>) = DocumentPointer(document, path + tokens)
     }
 
-    /** The meta-schema, the root and the additional documents */
+    private val metaSchema =
+        SchemaDocument(KsonDraft7MetaSchema.schemaValue, UriReference.parse(KsonDraft7MetaSchema.ID))
+
+    /** The root, the additional documents and the meta-schema */
     private val documents: List<SchemaDocument>
+
+    private fun isMetaSchema(document: Int) = documents[document] === metaSchema
 
     /** The root of the last of [root] and [additionalDocuments] retrieved from each URI, by that URI */
     private val documentRootsByUri: Map<UriReference, DocumentPointer>
@@ -46,12 +52,17 @@ class SchemaDocumentIndex(
     private val schemasById = mutableMapOf<UriReference, MutableSet<DocumentPointer>>()
 
     /**
-     * Ranks schemas whose `$id`s resolve to the same URI: the URI identifies the highest-ranked one
+     * Ranks schemas whose `$id`s resolve to the same URI: the URI identifies the highest-ranked one.  The meta-schema
+     * ranks lowest.
      *
      * TODO: report an error when several schemas share a URI, which draft 7 leaves undefined, instead of picking one
      */
-    private val idOrder =
-        compareBy<DocumentPointer>({ it.path.size }, { it.document }, { schemas.getValue(it).location.startOffset })
+    private val idOrder = compareBy<DocumentPointer>(
+        { !isMetaSchema(it.document) },
+        { it.path.size },
+        { it.document },
+        { schemas.getValue(it).location.startOffset }
+    )
 
     /** The base URI [root]'s value is read under: its retrieval URI without a fragment, or else empty */
     val rootBaseUri: UriReference = root.initialBaseUri
@@ -60,12 +71,32 @@ class SchemaDocumentIndex(
         require(additionalDocuments.all { it.initialBaseUri.toString().isNotEmpty() }) {
             "Each additional schema document needs the URI it was retrieved from"
         }
-        val metaSchema = SchemaDocument(KsonDraft7MetaSchema.schemaValue, UriReference.parse(KsonDraft7MetaSchema.ID))
-        documents = listOf(metaSchema, root) + additionalDocuments
+        documents = listOf(root) + additionalDocuments + metaSchema
         // only its `$id` identifies the meta-schema, so any other schema claiming its URI wins
-        documentRootsByUri =
-            documents.indices.drop(1).associateBy({ documents[it].initialBaseUri }) { DocumentPointer(it, emptyList()) }
+        documentRootsByUri = documents.indices.filterNot(::isMetaSchema)
+            .associateBy({ documents[it].initialBaseUri }) { DocumentPointer(it, emptyList()) }
         Indexer().indexDocuments()
+    }
+
+    private val rootPointer = DocumentPointer(document = documents.indexOfFirst { it === root }, path = emptyList())
+
+    /** The subschema [root] holds */
+    internal val rootSchema: Subschema get() = readSchemaAt(rootPointer)
+
+    /** Reads the value at [pointer] as a subschema */
+    private fun readSchemaAt(pointer: DocumentPointer): Subschema =
+        SchemaParser.parseSchemaElement(checkNotNull(valueAt(pointer)), MessageSink(), baseUriOf(pointer), this)
+
+    /**
+     * The subschema read from [value], which must be a value inside one of the documents: the very object, not one
+     * equal to it
+     */
+    // schema todo remove once tooling navigates by schema instead of by value: this searches the documents
+    fun schemaOf(value: KsonValue): Subschema {
+        val pointer = documents.indices.firstNotNullOfOrNull { document ->
+            pathTo(value, documents[document].value)?.let { DocumentPointer(document, it) }
+        }
+        return readSchemaAt(requireNotNull(pointer) { "The value is in none of the documents" })
     }
 
     /** The retrieval URIs of referenced documents that were not supplied */
@@ -235,6 +266,18 @@ class SchemaDocumentIndex(
             unread += referringSchemas[idUri].orEmpty()
         }
     }
+}
+
+/** The JSON Pointer tokens from [from] to [target] inside it, or null when [target] is not inside [from] */
+private fun pathTo(target: KsonValue, from: KsonValue): List<ReferenceToken>? = when {
+    from === target -> emptyList()
+    from is KsonObject -> from.propertyLookup.firstNotNullOfOrNull { (key, value) ->
+        pathTo(target, value)?.let { listOf(ReferenceToken(key)) + it }
+    }
+    from is KsonList -> from.elements.withIndex().firstNotNullOfOrNull { (index, element) ->
+        pathTo(target, element)?.let { listOf(ReferenceToken(index.toString())) + it }
+    }
+    else -> null
 }
 
 /** The base URI this document's root `$id` resolves against: its retrieval URI without a fragment, or else empty */
