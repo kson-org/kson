@@ -14,15 +14,11 @@ import org.kson.value.KsonValue
 data class SchemaDocument(val value: KsonValue, val retrievalUri: UriReference? = null)
 
 /**
- * Indexes the schemas in [root] and [additionalDocuments] by retrieval URI and `$id`, to resolve `$ref`s among them.
- * It fetches no documents: [missingDocumentUris] lists those still needed.
+ * An index of the schemas in [root] and [additionalDocuments]. The index resolves the references and `$id`s in each
+ * given document.
  *
- * A schema is a document's root, a subschema under one of Draft 7's subschema keywords, or a value a `$ref` points
- * to.  Only the `$id`s of schemas change base URIs.
- *
- * A URI several schemas share identifies the document retrieved from it, or else the deepest schema with that `$id`.
- * Ties go to the last one, in the order: [root], [additionalDocuments].  The built-in Draft 7 meta-schema yields its
- * URI to any schema that claims it.
+ * An index is immutable and does not fetch documents. [missingDocumentUris] lists the referenced documents that were
+ * not passed.
  *
  * @param root the root schema document, which may have no retrieval URI
  * @param additionalDocuments the documents [root] references, directly or through each other
