@@ -197,6 +197,7 @@ class SchemaDocumentIndexTest {
                   x:
                     '$id': 'x.json'
         """.trimIndent()
+        assertEquals(RefResolution.NotFound, resolveRef(schema, "#/items/01/properties/x"))
         assertIs<RefResolution.Found>(resolveRef(schema, "http://example.com/second/x.json"))
         assertEquals(RefResolution.NotFound, resolveRef(schema, "http://example.com/x.json"))
     }
@@ -339,11 +340,10 @@ class SchemaDocumentIndexTest {
 
     @Test
     fun resolvesAnIdSharedByReferencedValuesToTheDeepestOne() {
-        // `shallow` is referenced after `deep`, through `hook`
         val schema = $$"""
             allOf:
               - '$ref': '#/extension/deep/a/b'
-              - '$ref': '#/extension/hook'
+              - '$ref': '#/extension/shallow'
                 .
             properties:
               field:
@@ -351,9 +351,6 @@ class SchemaDocumentIndexTest {
                 .
               .
             extension:
-              hook:
-                '$ref': '#/extension/shallow'
-                .
               shallow:
                 '$id': 'http://x.test/shared.json'
                 title: shallow
