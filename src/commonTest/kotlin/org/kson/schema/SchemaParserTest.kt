@@ -700,6 +700,24 @@ class SchemaParserTest : JsonSchemaTest {
     private fun validationMessages(schema: JsonSchema, document: String): List<LoggedMessage> =
         KsonCore.parseToAst(document, CoreCompileConfig(schemaJson = schema)).messages
 
+    /** Values that are not schemas, each with the error reading it reports */
+    private val notSchemas = mapOf(
+        "42" to MessageType.SCHEMA_OBJECT_OR_BOOLEAN,
+        $$"{ '$ref': '#/nope' }" to MessageType.SCHEMA_REF_RESOLUTION_FAILED
+    )
+
+    @Test
+    fun testAKeywordThatHoldsOneSchemaIsNotGivenWhenWhatItHoldsIsNotASchema() {
+        for (keyword in listOf("not", "contains", "propertyNames", "additionalProperties", "items")) {
+            for ((notASchema, errorType) in notSchemas) {
+                val source = "$keyword: $notASchema"
+                val parsed = KsonCore.parseSchema(source)
+                assertEquals(listOf(errorType), parsed.messages.map { it.message.type }, source)
+                assertEquals(emptyList(), assertNotNull(parsed.jsonSchema).keywords, source)
+            }
+        }
+    }
+
     @Test
     fun testAFailedTypeStopsNoOtherKeyword() {
         val errorOfEachKeyword = listOf(
