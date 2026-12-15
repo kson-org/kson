@@ -612,8 +612,8 @@ class PinsTest {
 
     @Test
     fun aRefTargetPinsByTheSameRuleAsAnInlineSchema() {
-        val typeIsNoValidator = unionWithKindRef("A: { type: string, const: circle }")
-        assertPinned(Pins.ofAll(typeIsNoValidator, kson("kind: circle")), branches = listOf(0))
+        val typeBesideConst = unionWithKindRef("A: { type: string, const: circle }")
+        assertPinned(Pins.ofAll(typeBesideConst, kson("kind: circle")), branches = listOf(0))
 
         val enumBesideMinLength = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
         assertPinned(Pins.ofAll(enumBesideMinLength, kson("kind: circle")), branches = listOf(0))

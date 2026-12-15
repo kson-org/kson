@@ -2,12 +2,12 @@ package org.kson.schema
 
 import org.kson.parser.MessageSink
 import org.kson.validation.SourceContext
-import org.kson.validation.Validator
 import org.kson.value.*
 
 // schema todo capture file/location info from schema to link back to schema def?
-internal interface JsonSchemaValidator: Validator {
-    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext)
+internal interface JsonSchemaValidator {
+    /** Reports each way [ksonValue] violates this keyword to [messageSink] */
+    fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext)
 
     // schema todo introspection on the execution interface: this asks a validator what it *declares*,
     //   not whether a document passes.  It exists because a schema keeps only its compiled validators,
@@ -19,7 +19,7 @@ internal interface JsonSchemaValidator: Validator {
 }
 
 internal abstract class JsonNumberValidator : JsonSchemaValidator {
-    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         if (ksonValue !is KsonNumber) {
             return
         }
@@ -31,19 +31,19 @@ internal abstract class JsonNumberValidator : JsonSchemaValidator {
 }
 
 internal abstract class JsonArrayValidator : JsonSchemaValidator {
-    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         if (ksonValue !is KsonList) {
             return
         }
 
-        validateArray(ksonValue, messageSink, sourceContext)
+        validateArray(ksonValue, messageSink, context.sourceContext)
     }
 
     abstract fun validateArray(node: KsonList, messageSink: MessageSink, sourceContext: SourceContext)
 }
 
 internal abstract class JsonObjectValidator : JsonSchemaValidator {
-    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val ksonObject = if (ksonValue is KsonObject)
             ksonValue
         else if (ksonValue is EmbedBlock) {
@@ -52,21 +52,21 @@ internal abstract class JsonObjectValidator : JsonSchemaValidator {
             return
         }
 
-        validateObject(ksonObject, messageSink, sourceContext)
+        validateObject(ksonObject, messageSink, context.sourceContext)
     }
 
     abstract fun validateObject(node: KsonObject, messageSink: MessageSink, sourceContext: SourceContext)
 }
 
 internal abstract class JsonStringValidator : JsonSchemaValidator {
-    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val stringValue = when (ksonValue) {
             is KsonString -> ksonValue
             is EmbedBlock -> ksonValue.embedContent
             else -> return
         }
 
-        validateString(stringValue, messageSink, sourceContext)
+        validateString(stringValue, messageSink, context.sourceContext)
     }
 
     abstract fun validateString(node: KsonString, messageSink: MessageSink, sourceContext: SourceContext)

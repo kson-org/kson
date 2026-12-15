@@ -8,7 +8,7 @@
     <ID>CyclomaticComplexMethod:KsonValue.kt$fun AstNode.toKsonValue(): KsonValue</ID>
     <ID>CyclomaticComplexMethod:Lexer.kt$Lexer$private fun scan()</ID>
     <ID>CyclomaticComplexMethod:TreeNavigation.kt$TreeNavigator$private fun processSingleToken( currentNodes: List&lt;N>, token: PointerParser.Tokens ): List&lt;N></ID>
-    <ID>CyclomaticComplexMethod:TypeValidator.kt$TypeValidator$fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext): Boolean</ID>
+    <ID>CyclomaticComplexMethod:TypeValidator.kt$TypeValidator$override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext)</ID>
     <ID>LongMethod:Formatter.kt$IndentFormatter$@Deprecated( "This formatter is no long a good general purpose formatter. " + "See the TODO in this class's doc for details" ) @Suppress("NestedBlockDepth") private fun indent(source: String, snippetNestingLevel: Int? = null): String</ID>
     <ID>LongMethod:FormatterTest.kt$FormatterTest$@Test fun testCompactFormattingStyleNestedStructures()</ID>
     <ID>LongMethod:FormatterTest.kt$FormatterTest$@Test fun testMultipleTrailingContent()</ID>

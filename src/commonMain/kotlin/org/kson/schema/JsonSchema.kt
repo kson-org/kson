@@ -60,7 +60,6 @@ internal class JsonObjectSchema(
     val default: KsonValue?,
     val definitions: Map<KsonString, JsonSchema>?,
 
-    private val typeValidator: TypeValidator?,
     private val schemaValidators: List<JsonSchemaValidator>
 ) : JsonSchema {
 
@@ -70,8 +69,7 @@ internal class JsonObjectSchema(
 
   /** A description from the structure of a lone `$ref` or combinator, or `null` when too generic to name. */
   private fun synthesizeDescription(): String? {
-    val sole = schemaValidators.singleOrNull() ?: return null
-    return when (sole) {
+    return when (val sole = schemaValidators.singleOrNull { it !is TypeValidator }) {
       is RefValidator -> sole.refShortName()
       is OneOfValidator -> combinatorDescription("one of", sole.oneOf)
       is AnyOfValidator -> combinatorDescription("any of", sole.anyOf)
@@ -168,17 +166,15 @@ internal class JsonObjectSchema(
     validate(ksonValue, messageSink, ValidationContext(sourceContext, propertyName = null))
 
   /** Validates [ksonValue], which is a property's value when [context] names the property */
-  internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
-    if (typeValidator != null) {
-      if (!typeValidator.validate(ksonValue, messageSink, context)) {
-        // the wrong type: nothing else can meaningfully be checked
-        return
-      }
-    }
+  internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) =
+    keywordsFor(ksonValue, context).forEach { it.validate(ksonValue, messageSink, context) }
 
-    schemaValidators.forEach { validator ->
-      validator.validate(ksonValue, messageSink, context.sourceContext)
-    }
+  /** The keywords that validate [ksonValue]: `type` alone when [ksonValue] is of a type it does not allow, else all */
+  private fun keywordsFor(ksonValue: KsonValue, context: ValidationContext): List<JsonSchemaValidator> {
+    val type = schemaValidators.filterIsInstance<TypeValidator>().firstOrNull() ?: return schemaValidators
+    val wrongType = MessageSink().also { type.validate(ksonValue, it, context) }.hasErrors()
+    // the wrong type: nothing else can meaningfully be checked
+    return if (wrongType) listOf(type) else schemaValidators
   }
 }
 

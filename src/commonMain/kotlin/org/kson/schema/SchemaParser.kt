@@ -112,7 +112,7 @@ internal object SchemaParser {
         return JsonObjectSchema(
             metadata.title, metadata.description, metadata.comment,
             metadata.default, metadata.definitions,
-            typeValidator, validators
+            listOfNotNull(typeValidator) + validators
         )
     }
 
@@ -239,7 +239,7 @@ internal object SchemaParser {
         }
         val refValidator = RefValidator(target, schemaDocumentIndex, refString.value)
         return RefOutcome.Resolved(
-            JsonObjectSchema(null, null, null, null, null, null, listOf(refValidator))
+            JsonObjectSchema(null, null, null, null, null, listOf(refValidator))
         )
     }
 
@@ -335,7 +335,7 @@ internal object SchemaParser {
     ): TypeValidator? {
         val typeValue = schemaProperties["type"] ?: return null
         return when (typeValue) {
-            is KsonString -> TypeValidator(typeValue.value)
+            is KsonString -> TypeValidator(listOf(typeValue.value))
             is KsonList -> {
                 val typeArrayEntries = ArrayList<String>()
                 for (element in typeValue.elements) {
