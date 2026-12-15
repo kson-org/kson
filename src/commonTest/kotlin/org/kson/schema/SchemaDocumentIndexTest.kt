@@ -509,7 +509,7 @@ class SchemaDocumentIndexTest {
                 title: mine
         """.trimIndent())
         val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
-        val baseUri = schemaDocumentIndex.rootSubschemaBaseUri
+        val baseUri = UriReference.parse("http://json-schema.org/draft-07/schema")
 
         val mine = assertIs<RefResolution.Found>(schemaDocumentIndex.resolveRef("#/definitions/mine", baseUri)).target
         val self = assertIs<RefResolution.Found>(schemaDocumentIndex.resolveRef("#", baseUri)).target

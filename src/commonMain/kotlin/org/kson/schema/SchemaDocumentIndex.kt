@@ -55,9 +55,6 @@ class SchemaDocumentIndex(
     /** The base URI [root]'s value is read under: its retrieval URI without a fragment, or else empty */
     val rootBaseUri: UriReference = root.initialBaseUri
 
-    /** The base URI everything inside [root]'s value is read under */
-    val rootSubschemaBaseUri: UriReference = rootBaseUri.withIdOf(root.value)
-
     init {
         require(additionalDocuments.all { it.initialBaseUri.toString().isNotEmpty() }) {
             "Each additional schema document needs the URI it was retrieved from"

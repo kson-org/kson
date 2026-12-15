@@ -313,7 +313,6 @@ class ExternalSchemaRefsTest {
         assertEquals(listOf(UriReference.parse("file:///schemas/types.json")), incomplete.missingDocumentUris)
         assertEquals(emptyList(), complete.missingDocumentUris)
         assertEquals("file:///schemas/root.json", complete.rootBaseUri.toString())
-        assertEquals("file:///schemas/root.json", complete.rootSubschemaBaseUri.toString())
         assertEquals("String", title(complete.resolveRefIfPresent(root, complete.rootBaseUri)))
         val messageTypes = validationMessages(complete, "42").map { it.message.type }
         assertEquals(listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH), messageTypes)
@@ -337,7 +336,6 @@ class ExternalSchemaRefsTest {
 
         val schemaDocumentIndex = SchemaDocumentIndex(rootDocument)
 
-        assertEquals("file:///schemas/canonical/root.json", schemaDocumentIndex.rootSubschemaBaseUri.toString())
         val messageTypes = validationMessages(schemaDocumentIndex, "field: 42").map { it.message.type }
         assertEquals(listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH), messageTypes)
     }
