@@ -1057,6 +1057,23 @@ class CaretSiteTest {
     }
 
     @Test
+    fun testReplacing_key() {
+        // The caret is at a key, so an edit replaces the key's text, as it does at a value.
+        assertReplacingAtCaret("na<caret>me: John", expectedReplacingText = "name")
+    }
+
+    @Test
+    fun testReplacing_quotedKeyExcludesQuotes() {
+        assertReplacingAtCaret("'na<caret>me': John", expectedReplacingText = "name")
+    }
+
+    @Test
+    fun testReplacing_droppedKey() {
+        // The parser drops a key with no value, but an edit still replaces its text.
+        assertReplacingAtCaret("{ na<caret>me }", expectedReplacingText = "name")
+    }
+
+    @Test
     fun testReplacing_propertyNameLineIsNull() {
         // On a new line after a property, an edit adds a key and replaces nothing.
         assertReplacingAtCaret(

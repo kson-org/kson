@@ -341,8 +341,8 @@ object KsonTooling {
      * reads the value the pointer names even past a list element in error, and still sees
      * successfully-parsed sibling values when the document has parse errors at the cursor.
      *
-     * [placeholderLocation] is the span of the value the caret is authoring; it is passed to the
-     * navigator, which forgives validation errors raised inside it so the half-typed value can't
+     * [placeholderLocation] is the span of the key or value the caret is authoring; it is passed to the
+     * navigator, which forgives validation errors raised inside it so the half-typed key or value can't
      * disqualify the branches it selects among.  Completion passes it; hover / go-to-def leave it
      * null so the committed leaf narrows.
      */

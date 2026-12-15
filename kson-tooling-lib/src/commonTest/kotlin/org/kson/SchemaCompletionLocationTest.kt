@@ -1966,6 +1966,42 @@ class SchemaCompletionLocationTest {
         assertCompletionLabels(nameAgeEmailSchema, "{ na<caret>me }", setOf("name", "age", "email"))
     }
 
+    /** Either `kind: a` with `alpha`, or `kind: b` with `beta`, and no other keys */
+    private val strictOneOfSchema = """
+        {
+            oneOf: [
+                {
+                    properties: { kind: { const: a }, alpha: { type: number } }
+                    additionalProperties: false
+                }
+                {
+                    properties: { kind: { const: b }, beta: { type: number } }
+                    additionalProperties: false
+                }
+            ]
+        }
+    """
+
+    @Test
+    fun testAKeyBeingTypedDoesNotRuleOutABranch() {
+        // Neither branch allows `alp` or `beta` with `kind: a`, but the key at the caret is still being typed
+        assertCompletionLabels(strictOneOfSchema, "{al<caret>p: 1, kind: a}", setOf("alpha"))
+        assertCompletionLabels(strictOneOfSchema, "{'al<caret>p': 1, kind: a}", setOf("alpha"))
+        assertCompletionLabels(strictOneOfSchema, "{be<caret>ta: 1, kind: a}", setOf("alpha"))
+    }
+
+    @Test
+    fun testAKeyBeingTypedCanBecomeAKeyOfAnotherBranch() {
+        // Without a `kind`, replacing `alpha` with `beta` fits the other branch
+        assertCompletionLabels(strictOneOfSchema, "{al<caret>pha: 1}", setOf("kind", "alpha", "beta"))
+    }
+
+    @Test
+    fun testAKeyAwayFromTheCaretStillRulesOutABranch() {
+        assertCompletionLabels(strictOneOfSchema, "{alpha: 1, <caret> }", setOf("kind"))
+        assertCompletionLabels(strictOneOfSchema, "{alp: 1, kind: a, <caret> }", emptySet())
+    }
+
     @Test
     fun testFilledSiblingPropertyNotResuggestedInBrokenDocument() {
         // `name:` has no value yet (parse error), but `age` is committed — it must not be re-suggested.

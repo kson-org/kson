@@ -29,14 +29,14 @@ internal sealed interface CaretSite {
     val editing: Editing
 
     /**
-     * What the caret is editing: the value being written, and the text an edit there replaces
+     * What the caret is editing: the value being written, and the location of the text an edit there replaces
      * - `name: Jo<caret>hn`: [pointer] `/name`, [replacing] `John`
      * - `name: <caret>`: [pointer] `/name`, [replacing] null
-     * - `na<caret>me: John`: [pointer] the root object (a key is written into its object), [replacing] null
+     * - `na<caret>me: John`: [pointer] the root object (a key is written into its object), [replacing] `name`
      *
      * @property pointer The value being written, or the object a new key is written into
-     * @property replacing The text an edit at the caret replaces, or null when it replaces nothing (a quoted
-     *   string's text excludes its quotes)
+     * @property replacing The location of the text an edit at the caret replaces, or null when it replaces nothing.
+     *   The quotes around a string or key aren't part of that text
      */
     data class Editing(val pointer: TreePointer<AstNode>, val replacing: Location?)
 
@@ -48,7 +48,8 @@ internal sealed interface CaretSite {
      * - `tags: [red<caret>]`: on `/tags/0`, editing `/tags/0`, replacing `red`
      *
      * @property pointer The value the caret is at
-     * @property location The value's text: a string excludes its quotes, an embed includes its delimiters
+     * @property location The location of the value's text: a string excludes its quotes, an embed includes its
+     *   delimiters
      */
     data class OnValue(val pointer: TreePointer<AstNode>, val location: Location) : CaretSite {
         override val on: TreePointer<AstNode> get() = pointer
@@ -57,16 +58,17 @@ internal sealed interface CaretSite {
 
     /**
      * The caret is at a key, so it's on the key's property and editing the object the key is written into
-     * - `na<caret>me: x`: on `/name`, editing the root object, replacing nothing
+     * - `na<caret>me: x`: on `/name`, editing the root object, replacing `name`
      * - `"name<caret>": x`: the same, from the key's text or either quote
      * - `{ name<caret> }`: the same, though the parser dropped the key because it has no value
      *
      * @property objectPointer The object the key is in
      * @property name The key's name, with escapes decoded
+     * @property location The location of the key's text, without its quotes
      */
-    data class OnKey(val objectPointer: TreePointer<AstNode>, val name: String) : CaretSite {
+    data class OnKey(val objectPointer: TreePointer<AstNode>, val name: String, val location: Location) : CaretSite {
         override val on: TreePointer<AstNode> get() = objectPointer.child(name)
-        override val editing: Editing get() = Editing(objectPointer, null)
+        override val editing: Editing get() = Editing(objectPointer, location)
     }
 
     /**
@@ -146,7 +148,8 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
      *   editing it (a colon has no node of its own)
      *     - `a<caret>: 1`, `a:<caret> 1`
      *     - `{a: <caret>}`: the `}` stands where the missing value goes
-     * - at a key: [CaretSite.OnKey], on the property, editing the object (a key has no node of its own)
+     * - at a key: [CaretSite.OnKey], on the property, editing the object and replacing the key's text (a key has no
+     *   node of its own)
      *     - `na<caret>me: 1`
      * - at a value with no children: [CaretSite.OnValue], on [node], editing it and replacing its text
      *     - `a: Jo<caret>hn`
@@ -160,7 +163,7 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
         val pointer = node.pointerFromRoot
         val children = AstNodeWalker.getChildren(node.value)
         if (children is NodeChildren.Object) {
-            keyName(token)?.let { return CaretSite.OnKey(pointer, it) }
+            keyOf(token)?.let { return CaretSite.OnKey(pointer, it.name, it.location) }
         }
         return if (children is NodeChildren.Leaf) {
             CaretSite.OnValue(pointer, AstNodeWalker.getLocation(node.value))
@@ -227,7 +230,7 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
      */
     private fun propertyOfKey(key: Token, node: TreeNavigationResult<AstNode>): TreePointer<AstNode>? {
         if (AstNodeWalker.getChildren(node.value) !is NodeChildren.Object) return null
-        val keyName = keyName(key) ?: return null
+        val keyName = keyOf(key)?.name ?: return null
         return node.pointerFromRoot.child(keyName)
     }
 
@@ -344,14 +347,13 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
         return document.meaningfulTokens.lastOrNull { it.tokenType != TokenType.EOF && it.lexeme.location.end == end }
     }
 
-    /**
-     * The name of the key that [token] belongs to, with escapes decoded, or null when [token] isn't part of a key
-     * - `name` → `name`
-     * - `"caf\u00e9"`, from its text or either quote → `café`
-     */
-    private fun keyName(token: Token): String? {
+    /** A key's name, with escapes decoded, and the location of its text, without quotes */
+    private data class Key(val name: String, val location: Location)
+
+    /** The [Key] that [token] belongs to, with escapes decoded, or null when [token] isn't part of a key */
+    private fun keyOf(token: Token): Key? {
         val text = when (token.tokenType) {
-            TokenType.UNQUOTED_STRING -> return token.lexeme.text
+            TokenType.UNQUOTED_STRING -> return Key(token.lexeme.text, token.lexeme.location)
             TokenType.STRING_CONTENT -> token
             TokenType.STRING_CLOSE_QUOTE -> tokenBefore(token)
             TokenType.STRING_OPEN_QUOTE -> tokenAfter(token)
@@ -365,7 +367,8 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
         }
 
         val stringQuote = StringQuote.fromChar(openQuote.lexeme.text.single())
-        return QuotedStringContentTransformer(text.lexeme.text, text.lexeme.location, stringQuote).processedContent
+        val name = QuotedStringContentTransformer(text.lexeme.text, text.lexeme.location, stringQuote).processedContent
+        return Key(name, text.lexeme.location)
     }
 }
 
