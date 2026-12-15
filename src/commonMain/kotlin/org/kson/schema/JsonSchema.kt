@@ -167,15 +167,7 @@ internal class JsonObjectSchema(
 
   /** Validates [ksonValue], which is a property's value when [context] names the property */
   internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) =
-    keywordsFor(ksonValue, context).forEach { it.validate(ksonValue, messageSink, context) }
-
-  /** The keywords that validate [ksonValue]: `type` alone when [ksonValue] is of a type it does not allow, else all */
-  private fun keywordsFor(ksonValue: KsonValue, context: ValidationContext): List<JsonSchemaValidator> {
-    val type = schemaValidators.filterIsInstance<TypeValidator>().firstOrNull() ?: return schemaValidators
-    val wrongType = MessageSink().also { type.validate(ksonValue, it, context) }.hasErrors()
-    // the wrong type: nothing else can meaningfully be checked
-    return if (wrongType) listOf(type) else schemaValidators
-  }
+    schemaValidators.forEach { it.validate(ksonValue, messageSink, context) }
 }
 
 /**

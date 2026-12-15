@@ -701,19 +701,18 @@ class SchemaParserTest : JsonSchemaTest {
         KsonCore.parseToAst(document, CoreCompileConfig(schemaJson = schema)).messages
 
     @Test
-    fun testAFailedTypeStopsTheOtherKeywords() {
-        val schema = assertNotNull(KsonCore.parseSchema("{ type: string, minimum: 3, enum: [5] }").jsonSchema)
-        assertEquals(
-            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
-            validationMessages(schema, "1").map { it.message.type }
+    fun testAFailedTypeStopsNoOtherKeyword() {
+        val errorOfEachKeyword = listOf(
+            MessageType.SCHEMA_VALUE_TYPE_MISMATCH,
+            MessageType.SCHEMA_VALUE_TOO_SMALL,
+            MessageType.SCHEMA_ENUM_VALUE_NOT_ALLOWED
         )
+        val schema = assertNotNull(KsonCore.parseSchema("{ type: string, minimum: 3, enum: [5] }").jsonSchema)
+        assertEquals(errorOfEachKeyword, validationMessages(schema, "1").map { it.message.type })
 
         val propertySchema =
             assertNotNull(KsonCore.parseSchema("properties: { p: { type: string, minimum: 3, enum: [5] } }").jsonSchema)
-        assertEquals(
-            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
-            validationMessages(propertySchema, "p: 1").map { it.message.type }
-        )
+        assertEquals(errorOfEachKeyword, validationMessages(propertySchema, "p: 1").map { it.message.type })
     }
 
     @Test
