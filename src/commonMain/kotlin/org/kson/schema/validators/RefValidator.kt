@@ -1,8 +1,9 @@
 package org.kson.schema.validators
 
+import org.kson.value.KsonString
 import org.kson.value.KsonValue
-import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
+import org.kson.parser.messages.MessageType.SCHEMA_REF_CYCLE
 import org.kson.schema.*
 import org.kson.uri.UriReference
 import org.kson.value.navigation.json_pointer.FragmentPointer
@@ -11,76 +12,61 @@ import org.kson.value.navigation.json_pointer.fragmentPointer
 /**
  * Validator for JSON Schema `$ref` references
  *
- * @param [resolvedRef] the [ResolvedRef] object for this $ref
- * @param [schemaDocumentIndex] the [SchemaDocumentIndex] for resolving nested $ref references within the referenced
- *   schema
- * @param [refString] the original `$ref` string (e.g. `"#/$defs/TaskModel"`), kept to name the target
- *   when it declares no `title`
+ * @param ref the `$ref`'s value
+ * @param target the subschema [ref] names
  */
 internal class RefValidator(
-    private val resolvedRef: ResolvedRef,
-    private val schemaDocumentIndex: SchemaDocumentIndex,
-    private val refString: String
+    private val ref: KsonString,
+    private val target: Lazy<Subschema>
 ) : JsonSchemaValidator {
-    private val refParseResult: Pair<JsonSchema?, List<LoggedMessage>> by lazy {
-        val parseMessageSink = MessageSink()
-        // TODO these parsed $ref schemas should be cached for efficiency
-        val chainEnd = schemaDocumentIndex.resolveRefIfPresent(resolvedRef.resolvedValue, resolvedRef.resolvedValueBaseUri)
-        val unresolvedRef = chainEnd.unresolvedRef
-        val schema = if (unresolvedRef != null) {
-            SchemaParser.reportUnresolvedRef(unresolvedRef, parseMessageSink)
-            null
-        } else {
-            SchemaParser.parseSchemaElement(
-                chainEnd.resolvedValue,
-                parseMessageSink,
-                chainEnd.resolvedValueBaseUri,
-                schemaDocumentIndex) as? JsonSchema
-        }
-        schema to parseMessageSink.loggedMessages()
-    }
+    // the whole chain is followed at once: following it hop by hop would never notice a cycle
+    private val chain: RefChainEnd by lazy { followRefs(target.value) }
 
-    // the whole chain is resolved at once: parsing it hop by hop would never notice a cycle
-    private val targetPins: Set<KsonValue>? by lazy {
-        val target = schemaDocumentIndex.resolveRefIfPresent(resolvedRef.resolvedValue, resolvedRef.resolvedValueBaseUri)
-        if (target.endsAtUnresolvedRef) return@lazy null
-        val schema = SchemaParser.parseSchemaElement(
-            target.resolvedValue,
-            MessageSink(),
-            target.resolvedValueBaseUri,
-            schemaDocumentIndex)
-        (schema as? JsonObjectSchema)?.pinnedValues()
-    }
+    /** The schema at the end of the chain of `$ref`s this one starts, or null when the chain reaches none */
+    internal fun chainEnd(): JsonSchema? = (chain as? RefChainEnd.Reached)?.subschema as? JsonSchema
 
-    override fun pinnedValues(): Set<KsonValue>? = targetPins
+    override fun pinnedValues(): Set<KsonValue>? = (chainEnd() as? JsonObjectSchema)?.pinnedValues()
 
     /**
      * A short name for the referenced schema: its `title`, else the last JSON Pointer token of
-     * [refString] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
+     * [ref] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
      */
-    fun refShortName(): String? = targetTitle() ?: pointerTail(refString)
+    fun refShortName(): String? = (chainEnd() as? JsonObjectSchema)?.title ?: pointerTail(ref.value)
 
-    /** The schema this `$ref` resolves to, or `null` if the target failed to parse. */
-    internal fun resolvedSchema(): JsonSchema? = refParseResult.first
+    /** Validates [ksonValue] against the schema this `$ref` leads to, or reports why it leads to none */
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
+        when (val chain = chain) {
+            is RefChainEnd.Reached -> when (val end = chain.subschema) {
+                is JsonSchema -> end.validate(ksonValue, messageSink, context.sourceContext)
+                is NotASchema -> end.errors.forEach { messageSink.error(it.location, it.message) }
+            }
+            is RefChainEnd.Cycle -> messageSink.error(chain.ref.location, SCHEMA_REF_CYCLE.create(chain.ref.value))
+        }
+    }
 
     /**
-     * Each `$ref` parses its own copy of its target, so only this can tell that two lead to the same schema.
-     * The target node alone identifies it, as its base URI follows from where it sits in its document.
+     * Follows the `$ref` of [subschema] to its target, the target's `$ref` to its own target, and so on.  The chain
+     * ends at a subschema without a `$ref` to follow, or at a `$ref` that leads back to a schema in the chain.
      */
-    internal fun hasSameTargetAs(other: RefValidator): Boolean =
-        resolvedRef.resolvedValue === other.resolvedRef.resolvedValue
-
-    private fun targetTitle(): String? = (resolvedSchema() as? JsonObjectSchema)?.title
-
-    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
-        val (schema, parseErrors) = refParseResult
-
-        if (schema == null) {
-            parseErrors.forEach { messageSink.error(it.location, it.message) }
-            return
+    private fun followRefs(subschema: Subschema): RefChainEnd {
+        val followed = mutableListOf<Subschema>()
+        var current = subschema
+        while (true) {
+            val refKeyword = (current as? JsonObjectSchema)?.ref ?: return RefChainEnd.Reached(current)
+            followed.add(current)
+            val target = refKeyword.target.value
+            if (followed.any { it === target }) return RefChainEnd.Cycle(refKeyword.ref)
+            current = target
         }
+    }
 
-        schema.validate(ksonValue, messageSink, context.sourceContext)
+    /** Where a chain of `$ref`s ends */
+    private sealed interface RefChainEnd {
+        /** The chain ends at [subschema], which has no `$ref` to follow */
+        data class Reached(val subschema: Subschema) : RefChainEnd
+
+        /** The chain leads back to a schema in it at the `$ref` whose value is [ref] */
+        data class Cycle(val ref: KsonString) : RefChainEnd
     }
 }
 

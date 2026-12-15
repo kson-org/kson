@@ -7,6 +7,7 @@ import org.kson.parser.messages.MessageType
 import kotlin.test.*
 import org.kson.CoreCompileConfig
 import org.kson.KsonCore
+import org.kson.value.KsonObject
 
 class SchemaParserTest : JsonSchemaTest {
 
@@ -699,6 +700,28 @@ class SchemaParserTest : JsonSchemaTest {
         KsonCore.parseToAst(document, CoreCompileConfig(schemaJson = schema)).messages
 
     @Test
+    fun testASchemaHoldsTheErrorsOfItsSubschemasInReadingOrder() {
+        val rootValue = assertIs<KsonObject>(assertNotNull(KsonCore.parseToAst("""
+            properties: { a: 42, b: { type: 6 } }
+            anyOf: [43]
+        """.trimIndent()).ksonValue))
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(rootValue))
+        val root = schemaDocumentIndex.rootSchema
+
+        assertEquals(
+            listOf(
+                MessageType.SCHEMA_OBJECT_OR_BOOLEAN,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR,
+                MessageType.SCHEMA_OBJECT_OR_BOOLEAN
+            ),
+            root.errors.map { it.message.type }
+        )
+        val propertyValues = assertIs<KsonObject>(rootValue.propertyLookup.getValue("properties")).propertyLookup
+        val b = schemaDocumentIndex.schemaOf(propertyValues.getValue("b"))
+        assertEquals(listOf(MessageType.SCHEMA_TYPE_TYPE_ERROR), b.errors.map { it.message.type })
+    }
+
+    @Test
     fun testMalformedPropertySchemaConstrainsNothing() {
         val parsed = KsonCore.parseSchema("properties: { a: 42, b: { type: string } }")
         assertEquals(listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN), parsed.messages.map { it.message.type })
@@ -813,6 +836,22 @@ class SchemaParserTest : JsonSchemaTest {
     }
 
     @Test
+    fun testAMalformedValueAndARefThatNamesNothingAreNotSchemas() {
+        val rootValue = assertIs<KsonObject>(assertNotNull(KsonCore.parseToAst($$"""
+            definitions: { malformed: 42, unresolved: { '$ref': '#/nope' } }
+        """.trimIndent()).ksonValue))
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(rootValue))
+        val definitions = assertIs<KsonObject>(rootValue.propertyLookup.getValue("definitions")).propertyLookup
+        fun subschemaOf(name: String) = schemaDocumentIndex.schemaOf(definitions.getValue(name))
+
+        val malformed = assertIs<NotASchema.Unreadable>(subschemaOf("malformed"))
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN), malformed.errors.map { it.message.type })
+        val unresolved = assertIs<NotASchema.DanglingRef>(subschemaOf("unresolved"))
+        assertEquals("#/nope", unresolved.ref.value)
+        assertEquals(listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED), unresolved.errors.map { it.message.type })
+    }
+
+    @Test
     fun testASubschemaWhoseRefLeadsToWhatIsNoSchemaIsNotLeftOut() {
         // `contains: 42` and `if: 42` constrain nothing, while a `$ref` to `b: 42` rejects every instance
         val refToB = $$"{ '$ref': '#/definitions/b' }"
@@ -827,6 +866,24 @@ class SchemaParserTest : JsonSchemaTest {
                 assertEquals(expected, validationMessages(schema, "[1]").map { it.message.type }, source)
             }
         }
+    }
+
+    @Test
+    fun testAValueIsReadAsASchemaOnlyUnderASubschemaKeywordOrWhereARefPointsToIt() {
+        val pointedTo = KsonCore.parseSchema($$"""
+            '$ref': '#/$defs/a'
+            '$defs': { a: { type: string } }
+        """.trimIndent())
+        assertEquals(emptyList(), pointedTo.messages)
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
+            validationMessages(assertNotNull(pointedTo.jsonSchema), "1").map { it.message.type }
+        )
+
+        val underAKeywordDraft7DoesNotKnow = KsonCore.parseSchema($$"'$defs': { a: { type: 5 } }")
+        assertEquals(emptyList(), underAKeywordDraft7DoesNotKnow.messages)
+        val underDefinitions = KsonCore.parseSchema("definitions: { a: { type: 5 } }")
+        assertEquals(listOf(MessageType.SCHEMA_TYPE_TYPE_ERROR), underDefinitions.messages.map { it.message.type })
     }
 
     @Test

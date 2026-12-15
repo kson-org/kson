@@ -893,4 +893,24 @@ class SchemaDocumentIndexTest {
             resolveRefAt(schema, "/properties/field")
         )
     }
+
+    @Test
+    fun refsToOnePointerLeadToTheSchemaReadThere() {
+        val rootValue = value(
+            $$"""
+                properties: { p: { '$ref': '#/definitions/a' }, q: { '$ref': '#/definitions/a' } }
+                definitions: { a: { type: string } }
+            """.trimIndent()
+        )
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(rootValue))
+        val root = assertIs<JsonObjectSchema>(schemaDocumentIndex.rootSchema)
+        val propertyValues = assertIs<KsonObject>(rootValue.propertyLookup.getValue("properties")).propertyLookup
+        fun refChainEndOf(property: String): JsonSchema? =
+            assertIs<JsonObjectSchema>(schemaDocumentIndex.schemaOf(propertyValues.getValue(property))).ref?.chainEnd()
+
+        val a = root.definitions?.entries?.single { it.key.value == "a" }?.value
+        assertIs<JsonObjectSchema>(a)
+        assertSame(a, refChainEndOf("p"))
+        assertSame(a, refChainEndOf("q"))
+    }
 }
