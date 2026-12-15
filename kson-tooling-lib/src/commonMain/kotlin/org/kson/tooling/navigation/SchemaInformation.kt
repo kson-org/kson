@@ -1,12 +1,7 @@
 package org.kson.tooling.navigation
 
-import org.kson.ast.AstNode
 import org.kson.tooling.CompletionItem
 import org.kson.tooling.CompletionKind
-import org.kson.value.toKsonValueOrNull
-import org.kson.walker.AstNodeWalker
-import org.kson.walker.TreePointer
-import org.kson.walker.navigate
 import org.kson.value.KsonValue as InternalKsonValue
 import org.kson.value.KsonObject as InternalKsonObject
 import org.kson.value.KsonList as InternalKsonList
@@ -16,87 +11,32 @@ import org.kson.value.EmbedBlock as InternalEmbedBlock
 import org.kson.value.KsonBoolean as InternalKsonBoolean
 import org.kson.value.KsonNull as InternalKsonNull
 
-internal object SchemaInformation{
+internal object SchemaInformation {
     /**
-     * Get completion suggestions for the node in a schema, found by using the
-     * [documentPointer] to navigate the schema
+     * Extract completions from resolved schemas, applying JSON Schema narrowing semantics.
      *
-     * When multiple schemas match (e.g., property defined in multiple combinator branches),
-     * merges completions from all matching schemas.
+     * Branches reach here already narrowed against the document by navigation; their
+     * branch trails say how their completions combine:
      *
-     * @param documentPointer The pointer through the document's AST to the value being completed
-     * @param validSchemas Pre-filtered list of valid schemas at the path
-     * @param documentAst Root of the document's AST, or null; when present, filters out already-filled properties
-     * @param editedKey The key the caret is on, offered even though its object has it (`na<caret>me: x` still
-     *   offers `name`); null when the caret isn't on a key
-     * @return List of completion items
+     * Property-name completions are always **unioned** — allOf/oneOf/anyOf branches each
+     * contribute keys, and the valid set is their union.
+     *
+     * Value completions offer the listed values the schemas allow together (see [allowedAlongTrails]):
+     * a value must satisfy every schema that holds together, such as a property's enum and its allOf
+     * members', and one open branch of each oneOf, anyOf or if.  When nothing restricts it, every
+     * value a schema lists is offered.
+     *
+     * @param schemas The schemas found at the document path, with their branch trails
+     * @return Deduplicated list of completion items respecting narrowing semantics
      */
-    fun getCompletions(
-        documentPointer: TreePointer<AstNode>,
-        validSchemas: List<NavigatedSchema>,
-        documentAst: AstNode?,
-        editedKey: String?
-    ): List<CompletionItem> {
-        val allCompletions = extractCompletionsWithNarrowing(validSchemas)
-
-        // Only filter if:
-        // 1. Document AST is provided
-        // 2. We have PROPERTY completions (not just VALUE completions)
-        // 3. We can successfully navigate to an object at the document path
-        if (documentAst == null) {
-            return allCompletions
-        }
-
-        val hasPropertyCompletions = allCompletions.any { it.kind == CompletionKind.PROPERTY }
-        if (!hasPropertyCompletions) {
-            return allCompletions
-        }
-
-        // Get the current object at the completion location
-        // If we can't find an object, it means the caret is before the object literal,
-        // so we shouldn't filter (e.g., "user: <caret>{" - object exists but path doesn't reach it yet)
-        val currentObject = AstNodeWalker.navigate(documentAst, documentPointer)?.toKsonValueOrNull() as? InternalKsonObject
-            ?: return allCompletions
-
-        // Get the set of already-filled property names, except the key being edited
-        val filledProperties = currentObject.propertyLookup.keys - setOfNotNull(editedKey)
-
-        // Filter out completions for properties that are already filled
-        return allCompletions.filter { completion ->
-            // Only filter PROPERTY kind completions (not VALUE completions like enum values)
-            if (completion.kind == CompletionKind.PROPERTY) {
-                completion.label !in filledProperties
-            } else {
-                true // Keep all VALUE completions
-            }
-        }
+    fun getCompletions(schemas: List<NavigatedSchema>): List<CompletionItem> {
+        val (propertyCompletions, valueCompletions) = schemas
+            .flatMap { it.resolvedValue.extractCompletions() }
+            .partition { it.kind == CompletionKind.PROPERTY }
+        val allowedValues = schemas.allowedAlongTrails(::valueLabels)
+        val offeredValues = valueCompletions.filter { allowedValues == null || it.label in allowedValues }
+        return (propertyCompletions + offeredValues).distinctBy { it.label }
     }
-}
-
-/**
- * Extract completions from resolved schemas, applying JSON Schema narrowing semantics.
- *
- * Branches reach here already narrowed against the document by navigation; their
- * branch trails say how their completions combine:
- *
- * Property-name completions are always **unioned** — allOf/oneOf/anyOf branches each
- * contribute keys, and the valid set is their union.
- *
- * Value completions offer the listed values the schemas allow together (see [allowedAlongTrails]):
- * a value must satisfy every schema that holds together, such as a property's enum and its allOf
- * members', and one open branch of each oneOf, anyOf or if.  When nothing restricts it, every
- * value a schema lists is offered.
- *
- * @param resolvedSchemas The schemas found at the document path, with their branch trails
- * @return Deduplicated list of completion items respecting narrowing semantics
- */
-private fun extractCompletionsWithNarrowing(resolvedSchemas: List<NavigatedSchema>): List<CompletionItem> {
-    val (propertyCompletions, valueCompletions) = resolvedSchemas
-        .flatMap { it.resolvedValue.extractCompletions() }
-        .partition { it.kind == CompletionKind.PROPERTY }
-    val allowedValues = resolvedSchemas.allowedAlongTrails(::valueLabels)
-    val offeredValues = valueCompletions.filter { allowedValues == null || it.label in allowedValues }
-    return (propertyCompletions + offeredValues).distinctBy { it.label }
 }
 
 /** The labels of the values [schema] offers, or null when it offers none and so isn't taken to restrict the value. */

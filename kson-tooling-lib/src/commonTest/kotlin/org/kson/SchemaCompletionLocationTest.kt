@@ -1982,6 +1982,19 @@ class SchemaCompletionLocationTest {
     }
 
     @Test
+    fun testCompletionsAtAKeyWithNoValueLeaveOutItsDuplicate() {
+        assertCompletionLabels(nameAgeEmailSchema, "{name: x, name<caret>}", setOf("age", "email"))
+        assertCompletionLabels(nameAgeEmailSchema, "{name: x, 'name<caret>'}", setOf("age", "email"))
+    }
+
+    @Test
+    fun testCompletionsAtEitherOfTwoDuplicateKeysLeaveOutThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "{na<caret>me: x, name: y}", setOf("age", "email"))
+        assertCompletionLabels(nameAgeEmailSchema, "{name: x, na<caret>me: y}", setOf("age", "email"))
+        assertCompletionLabels(nameAgeEmailSchema, "{name: x, 'na<caret>me': y}", setOf("age", "email"))
+    }
+
+    @Test
     fun testNoCompletionsPastAKeysCloseQuote() {
         // A pick here would be added after the key, not replace it
         assertCompletionLabels(nameAgeEmailSchema, "'name'<caret>: x\nage: 1", emptySet())

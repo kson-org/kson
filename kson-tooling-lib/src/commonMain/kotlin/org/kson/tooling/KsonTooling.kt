@@ -8,6 +8,10 @@ import org.kson.tooling.navigation.SchemaInformation
 import org.kson.tooling.navigation.SchemaNavigator
 import org.kson.tooling.navigation.extractSchemaInfo
 import org.kson.ast.AstNode
+import org.kson.ast.ObjectKeyNodeImpl
+import org.kson.ast.ObjectNode
+import org.kson.ast.ObjectPropertyNodeImpl
+import org.kson.ast.StringNodeImpl
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.schema.IndexedSchemaDocuments
@@ -186,11 +190,9 @@ object KsonTooling {
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
         val validSchemas = resolveSchemas(indexedDocuments, document, pointer, replacing)
 
-        val editedKey = when (caretSite) {
-            is CaretSite.OnKey -> caretSite.name
-            is CaretSite.OnValue, is CaretSite.InGap -> null
-        }
-        val completions = SchemaInformation.getCompletions(pointer, validSchemas, document.rootAstNode, editedKey)
+        val propertiesToHide = propertiesToHide(document, caretSite)
+        val completions = SchemaInformation.getCompletions(validSchemas)
+            .filterNot { it.kind == CompletionKind.PROPERTY && it.label in propertiesToHide }
 
         // A caret resting past the end of a complete, committed value (e.g. `key: 'value'|`) is done
         // choosing a value, so further value suggestions there are noise.  Property suggestions
@@ -202,6 +204,24 @@ object KsonTooling {
             completions
         }
         return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, pointer, indexedDocuments)
+    }
+
+    /**
+     * The properties already in the object [caretSite] is editing, except the one whose key the caret is at:
+     * `na<caret>me: x` still offers `name`.  Empty when the caret isn't editing an object.
+     */
+    private fun propertiesToHide(document: ToolingDocument, caretSite: CaretSite): Set<String> {
+        val root = document.rootAstNode ?: return emptySet()
+        val editedObject = AstNodeWalker.navigate(root, caretSite.editing.pointer) as? ObjectNode ?: return emptySet()
+        val keys = editedObject.properties
+            .filterIsInstance<ObjectPropertyNodeImpl>()
+            .mapNotNull { (it.key as? ObjectKeyNodeImpl)?.key as? StringNodeImpl }
+        val keysToHide = if (caretSite is CaretSite.OnKey) {
+            keys.filterNot { Location.containsCoordinates(it.location, caretSite.location.start) }
+        } else {
+            keys
+        }
+        return keysToHide.map { it.processedStringContent }.toSet()
     }
 
     /**
