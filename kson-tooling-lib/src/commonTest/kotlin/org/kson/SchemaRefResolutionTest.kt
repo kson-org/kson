@@ -197,6 +197,21 @@ class SchemaRefResolutionTest {
     }
 
     @Test
+    fun testResolveRef_cursorBetweenRefValueAndCloser() {
+        // Cursor touching the value's close quote is on the value, though a `}` follows
+        assertRefResolution($$"""
+            {
+              "properties": { "user": {"$ref": "#/$defs/User"<cursor>} },
+              "$defs": {
+                "User": <target>{
+                  "type": "object"
+                }</target>
+              }
+            }
+        """.trimIndent())
+    }
+
+    @Test
     fun testResolveRef_cursorBeforeRefKeyCloseQuote() {
         // Cursor before the key's close quote is on the "$ref" key, not its value, so nothing resolves
         assertRefResolution($$"""

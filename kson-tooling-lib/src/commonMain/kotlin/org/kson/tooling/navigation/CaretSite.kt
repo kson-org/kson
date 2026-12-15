@@ -77,7 +77,7 @@ internal sealed interface CaretSite {
      * - `name: <caret>`: on nothing, editing `/name`
      * - `{a: 1, <caret>}`: on nothing, editing the object
      * - `a: 1⏎co<caret>`: on nothing (the parser dropped `co`), editing the root object
-     * - `name<caret>: x`: on `/name` (the colon belongs to it), editing `/name`
+     * - `name:<caret> x`: on `/name` (the colon belongs to it), editing `/name`
      * - `tags: <caret>[red]`: on `/tags` (the `[` belongs to it), editing `/tags`
      * - `tags: [red, <caret>]`: on `/tags` (the `]` belongs to it), editing `/tags/1` (the item being written)
      *
@@ -104,8 +104,8 @@ internal sealed interface CaretSite {
 /**
  * Finds the [CaretSite] of [caret] in a [document] that has a tree ([rootNode])
  *
- * The caret's token is the last token that starts at or before the caret, not counting commas.  What [resolve]
- * returns depends on that token:
+ * The caret's token is the last token that starts at or before the caret, not counting commas or a closer or colon when
+ * the token before it ends at the caret.  What [resolve] returns depends on that token:
  * - no token at or before the caret: [CaretSite.InGap] with [EDITING_ROOT], `<caret>a: 1`
  * - the caret's token is outside the tree (the parser dropped it): [CaretSite.InGap] with [editingOutsideTree],
  *   `a: 1⏎co<caret>`
@@ -116,14 +116,19 @@ internal sealed interface CaretSite {
  * end of the list ([editingItemInList]): `a: [red, <caret>]` is editing `/a/1`
  */
 private class CaretSiteResolver(val document: ToolingDocument, val rootNode: AstNode, val caret: Coordinates) {
-    /**
-     * The tokens that start at or before the caret, without commas or EOF.  The last one is the caret's token: in
-     * `{a: 1, <caret>}` it's `1`, not the comma, and [editingAfterToken] finds the comma right after `1`
-     */
+    /** The tokens up to and including the caret's token */
     private val tokensUpToCaret = document.meaningfulTokens
         .dropLast(1)
         .takeWhile { caret.isAtOrAfter(it.lexeme.location.start) } // Stop at the first token after the caret
         .filter { it.tokenType != TokenType.COMMA }
+        // `["red"<caret>]` is at `"red"`, not `]`
+        // `name<caret>: x` is at `name`, not `:`
+        .let { tokens ->
+            val lastTokenType = tokens.lastOrNull()?.tokenType
+            val endsWithCloserOrColon = lastTokenType in CONTAINER_CLOSERS || lastTokenType == TokenType.COLON
+            val previous = tokens.getOrNull(tokens.size - 2)
+            if (endsWithCloserOrColon && previous?.lexeme?.location?.end == caret) tokens.dropLast(1) else tokens
+        }
 
     fun resolve(): CaretSite {
         val token = tokensUpToCaret.lastOrNull() ?: return CaretSite.InGap(null, EDITING_ROOT)
@@ -146,7 +151,7 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
      * The site when the caret is at [token], whose node is [node]
      * - at a colon, or at the token right after one when [node] holds the colon: [CaretSite.InGap], on the property,
      *   editing it (a colon has no node of its own)
-     *     - `a<caret>: 1`, `a:<caret> 1`
+     *     - `a:<caret> 1`
      *     - `{a: <caret>}`: the `}` stands where the missing value goes
      * - at a key: [CaretSite.OnKey], on the property, editing the object and replacing the key's text (a key has no
      *   node of its own)

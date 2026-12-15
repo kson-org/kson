@@ -746,6 +746,26 @@ class SchemaCompletionLocationTest {
     }
 
     @Test
+    fun testArrayItemCompletionsAfterAQuotedItemWaitForASpaceOrComma() {
+        // A caret touching the close quote is still on that item, which is finished, so nothing is offered
+        val schema = """
+            {
+                type: object
+                properties: {
+                    tags: {
+                        type: array
+                        items: { enum: ["red", "green", "blue"] }
+                    }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "tags: ['red'<caret>]", emptySet())
+        assertCompletionLabels(schema, "tags: ['red' <caret>]", setOf("red", "green", "blue"))
+        assertCompletionLabels(schema, "tags: ['red',<caret>]", setOf("red", "green", "blue"))
+    }
+
+    @Test
     fun testArrayItemCompletionsForNewItemInBracketListFollowTheTupleByIndex() {
         // The new item's index picks its tuple schema
         val schema = """
@@ -1957,8 +1977,26 @@ class SchemaCompletionLocationTest {
     }
 
     @Test
-    fun testCompletionsAtAColonOfferTheValues() {
-        assertCompletionLabels(nameAgeEmailSchema, "name<caret>: x\nage: 1", emptySet())
+    fun testCompletionsBetweenAKeyAndItsColonIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "name<caret>: x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testNoCompletionsPastAKeysCloseQuote() {
+        // A pick here would be added after the key, not replace it
+        assertCompletionLabels(nameAgeEmailSchema, "'name'<caret>: x\nage: 1", emptySet())
+        assertCompletionLabels(nameAgeEmailSchema, "{'na'<caret>}", emptySet())
+    }
+
+    @Test
+    fun testCompletionsBetweenAHalfTypedKeyAndItsColonOfferTheKeys() {
+        assertCompletionLabels(nameAgeEmailSchema, "na<caret>: x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsAfterAColonOfferTheValues() {
+        val schema = "{ type: object, properties: { name: { enum: ['John', 'Jane'] }, age: { type: number } } }"
+        assertCompletionLabels(schema, "name:<caret> John", setOf("John", "Jane"))
     }
 
     @Test

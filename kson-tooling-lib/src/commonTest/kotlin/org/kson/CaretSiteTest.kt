@@ -156,6 +156,30 @@ class CaretSiteTest {
     }
 
     @Test
+    fun testOn_quotedValueBeforeCloser() {
+        // the caret touching a close quote is on the value, whether a comma or a closer follows
+        assertOnAtCaret("""{name: "John"<caret>, age: 1}""", JsonPointer.fromTokens(listOf("name")))
+        assertOnAtCaret("""tags: ["red"<caret>, green]""", JsonPointer.fromTokens(listOf("tags", "0")))
+        assertOnAtCaret("""{name: "John"<caret>}""", JsonPointer.fromTokens(listOf("name")))
+        assertOnAtCaret("""tags: ["red"<caret>]""", JsonPointer.fromTokens(listOf("tags", "0")))
+        assertOnAtCaret("""name: "John"<caret>.""", JsonPointer.fromTokens(listOf("name")))
+    }
+
+    @Test
+    fun testOn_droppedKeyBeforeCloser() {
+        // likewise for a key the parser dropped because it has no value
+        assertOnAtCaret("{na<caret>}", JsonPointer.fromTokens(listOf("na")))
+        assertOnAtCaret("{\"na\"<caret>}", JsonPointer.fromTokens(listOf("na")))
+    }
+
+    @Test
+    fun testOn_betweenTwoClosers() {
+        // a caret touching the inner closer is past it, as it is when a space or a comma follows
+        assertOnAtCaret("{outer: {x: 1}<caret>}", expectedPath = null)
+        assertOnAtCaret("grid: [[red]<caret>]", expectedPath = null)
+    }
+
+    @Test
     fun testOn_betweenCloserAndComma_forDefinition() {
         // a caret touching the `}` is past it, as whitespace past the `}` is, so on no token
         assertOnAtCaret(
@@ -723,6 +747,13 @@ class CaretSiteTest {
     }
 
     @Test
+    fun testEditing_betweenTwoClosers() {
+        // past the inner closer, so in the container around it
+        assertEditingAtCaret("{outer: {x: 1}<caret>}", expectedPath = JsonPointer.ROOT)
+        assertEditingAtCaret("grid: [[red]<caret>]", expectedPath = JsonPointer.fromTokens(listOf("grid", "1")))
+    }
+
+    @Test
     fun testEditing_touchingEmptyValueCloser() {
         // touching the `}` of `{a: }` is past it, in the object around it, not in the empty value of `a`
         assertEditingAtCaret(
@@ -1060,11 +1091,13 @@ class CaretSiteTest {
     fun testReplacing_key() {
         // The caret is at a key, so an edit replaces the key's text, as it does at a value.
         assertReplacingAtCaret("na<caret>me: John", expectedReplacingText = "name")
+        assertReplacingAtCaret("name<caret>: John", expectedReplacingText = "name")
     }
 
     @Test
     fun testReplacing_quotedKeyExcludesQuotes() {
         assertReplacingAtCaret("'na<caret>me': John", expectedReplacingText = "name")
+        assertReplacingAtCaret("'name'<caret>: John", expectedReplacingText = "name")
     }
 
     @Test
@@ -1120,6 +1153,7 @@ class CaretSiteTest {
     @Test
     fun testCase_valueBeforeCloser() {
         assertCaseAtCaret<CaretSite.OnValue>("tags: [red<caret>]")
+        assertCaseAtCaret<CaretSite.OnValue>("tags: [\"red\"<caret>]")
         assertCaseAtCaret<CaretSite.InGap>("tags: [red]<caret>")
     }
 
@@ -1222,21 +1256,24 @@ class CaretSiteTest {
 
     @Test
     fun testCase_keyEnd() {
-        assertCaseAtCaret<CaretSite.OnKey>("nam<caret>e: x")
-        assertCaseAtCaret<CaretSite.InGap>("name<caret>: x")
+        assertCaseAtCaret<CaretSite.OnKey>("name<caret>: x")
+        assertCaseAtCaret<CaretSite.InGap>("name:<caret> x")
+        assertCaseAtCaret<CaretSite.InGap>("name <caret>: x")
     }
 
     @Test
     fun testCase_quotedKey() {
         assertCaseAtCaret<CaretSite.OnKey>("<caret>\"name\": x")
         assertCaseAtCaret<CaretSite.OnKey>("\"name<caret>\": x")
-        assertCaseAtCaret<CaretSite.InGap>("\"name\"<caret>: x")
+        assertCaseAtCaret<CaretSite.OnKey>("\"name\"<caret>: x")
+        assertCaseAtCaret<CaretSite.InGap>("\"name\":<caret> x")
     }
 
     @Test
     fun testCase_droppedKey() {
         // The parser drops a key with no value, but the caret is still at a key
         assertCaseAtCaret<CaretSite.OnKey>("{ name<caret> }")
+        assertCaseAtCaret<CaretSite.OnKey>("{ name<caret>}")
         assertCaseAtCaret<CaretSite.OnKey>("{na<caret>me: }")
         assertCaseAtCaret<CaretSite.InGap>("{ name <caret>}")
     }

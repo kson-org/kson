@@ -179,6 +179,9 @@ object KsonTooling {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val caret = Coordinates(line, column)
         val caretSite = CaretSite.at(document, caret) ?: return emptyList()
+        // Past a key's close quote, a pick would be added after the key, not replace it
+        if (caretSite is CaretSite.OnKey && !caretSite.location.end.isAtOrAfter(caret)) return emptyList()
+
         val (pointer, replacing) = caretSite.editing
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
         val validSchemas = resolveSchemas(indexedDocuments, document, pointer, replacing)
