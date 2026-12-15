@@ -45,7 +45,11 @@ class SchemaDocumentIndex(
     /** The schemas whose `$id` resolves to each URI, by that URI */
     private val schemasById = mutableMapOf<UriReference, MutableSet<DocumentPointer>>()
 
-    /** Ranks schemas whose `$id`s resolve to the same URI: the URI identifies the highest-ranked one */
+    /**
+     * Ranks schemas whose `$id`s resolve to the same URI: the URI identifies the highest-ranked one
+     *
+     * TODO: report an error when several schemas share a URI, which draft 7 leaves undefined, instead of picking one
+     */
     private val idOrder =
         compareBy<DocumentPointer>({ it.path.size }, { it.document }, { schemas.getValue(it).location.startOffset })
 
