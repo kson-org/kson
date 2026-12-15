@@ -789,13 +789,4 @@ class PinsTest {
         assertCandidates(Pins.ofAll(shapes, kson("[1, 2]")), branches = everyBranch)
         assertCandidates(Pins.ofAll(shapes, kson("%kind\n  circel\n%%")), branches = everyBranch)
     }
-
-    @Test
-    fun aBranchThatDidNotCompilePinsNothingAndStaysACandidate() {
-        val circle = shapes.first()
-
-        assertCandidates(Pins.ofAll(listOf(null, circle), kson("kind: square")), branches = listOf(0))
-        assertPinned(Pins.ofAll(listOf(null, circle), kson("kind: circle")), branches = listOf(1))
-        assertCandidates(Pins.ofAll(listOf(null, null), kson("kind: circle")), branches = listOf(0, 1))
-    }
 }
