@@ -256,11 +256,11 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
     }
 
     /**
-     * The new item the caret is writing at the end of the `[ ]` list [pointer] names, when the caret is between the
-     * list's brackets and past its last item; null otherwise
+     * A pointer to the new item the caret is adding to the list at [pointer].  Null when the caret isn't inside the
+     * list's `[ ]`, or is before or in its last item
      * - `[<caret>]` → item 0
      * - `[red, <caret>]`, `[red <caret> ]` → item 1
-     * - `[<caret> red]` → null: item 0 is `red`, and completion would read `red` as the value being written
+     * - `[<caret> red]` → null: a new item would go before `red`, but item 0 already names `red`
      * - `<caret>[red]`, `[red]<caret>`, `- <caret>`, `< <caret> >` → null: outside the brackets, or not a `[ ]` list
      * - `[kind: x <caret>]` → null: a key typed here joins the object `kind: x`, which has no braces to end it
      */
@@ -292,7 +292,7 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
         AstNodeWalker.getChildren(node) is NodeChildren.Object &&
             firstTokenOf(node)?.tokenType != TokenType.CURLY_BRACE_L
 
-    /** The nearest pointer at or above [pointer] that isn't a list, since a key can't go in a list */
+    /** The nearest pointer at or above [pointer] that isn't a list */
     private fun nearestNonList(pointer: TreePointer<AstNode>): TreePointer<AstNode> {
         var current = pointer
         while (AstNodeWalker.navigate(rootNode, current)
@@ -381,12 +381,7 @@ private class CaretSiteResolver(val document: ToolingDocument, val rootNode: Ast
     }
 }
 
-/**
- * Editing the root and replacing nothing, for a caret with nothing closer to edit:
- * - in a blank document
- * - at the start of a document, `<caret>a: 1`
- * - outside the tree, when no token before the caret is in the tree ([CaretSiteResolver.editingOutsideTree])
- */
+/** Editing the root and replacing nothing */
 private val EDITING_ROOT = CaretSite.Editing(TreePointer(JsonPointer.ROOT), null)
 
 /** The tokens that start a container: its opening delimiter, or the list dash of an undelimited one */
@@ -406,6 +401,10 @@ private val CONTAINER_CLOSERS = setOf(
     TokenType.END_DASH
 )
 
-/** True when this position is at or beyond [other] in document (line, then column) order. */
+/**
+ * True when this position is at or beyond [other] in document (line, then column) order.
+ *
+ * TODO: this is a general [Coordinates] helper, so it belongs there, not with [CaretSite]
+ */
 internal fun Coordinates.isAtOrAfter(other: Coordinates): Boolean =
     line > other.line || (line == other.line && column >= other.column)

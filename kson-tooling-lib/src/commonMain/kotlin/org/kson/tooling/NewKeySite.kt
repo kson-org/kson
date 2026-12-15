@@ -40,7 +40,7 @@ private val PROPERTY_CAN_PRECEDE =
 /** The key [KeyPlacement.keyLandsIn] splices in to see where an inserted key would land */
 private const val PROBE_KEY = "probe"
 
-/** Implements [NewKeySite.at] for one document and caret */
+/** Where a key inserted at [caret] in [document] would go */
 private class KeyPlacement(private val document: ToolingDocument, private val caret: Coordinates) {
     fun newKeySite(objectPointer: TreePointer<AstNode>): NewKeySite? {
         val replaced = standaloneKeyLocation() ?: return null
