@@ -8,12 +8,13 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonObjectValidator
 import org.kson.schema.JsonSchema
+import org.kson.schema.Subschema
 import org.kson.validation.SourceContext
 
 /** A pre-compiled regex from a JSON Schema `patternProperties` key, paired with its sub-schema. */
-internal data class CompiledPatternSchema(val regex: Regex, val schema: JsonSchema?)
+internal data class CompiledPatternSchema(val regex: Regex, val schema: Subschema)
 
-internal class PropertiesValidator(internal val propertySchemas: Map<KsonString, JsonSchema?>?,
+internal class PropertiesValidator(internal val propertySchemas: Map<KsonString, Subschema>?,
                           private val compiledPatterns: List<CompiledPatternSchema>?,
                           private val additionalPropertiesValidator: AdditionalPropertiesValidator?)
     : JsonObjectValidator() {
@@ -24,8 +25,10 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
 
         // First, validate regular properties
         propertySchemas?.forEach { (key, schema) ->
-            objectProperties[key.value]?.let { objectProperty ->
-                schema?.validate(objectProperty, messageSink, sourceContext)
+            if (schema is JsonSchema) {
+                objectProperties[key.value]?.let { objectProperty ->
+                    schema.validate(objectProperty, messageSink, sourceContext)
+                }
             }
             seenKeys.add(key.value)
         }
@@ -55,7 +58,7 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
         patterns.forEach { (regex, schema) ->
             if (regex.containsMatchIn(propertyName)) {
                 matchedAnyPattern = true
-                schema?.validate(propertyValue, messageSink, sourceContext)
+                if (schema is JsonSchema) schema.validate(propertyValue, messageSink, sourceContext)
             }
         }
         return matchedAnyPattern

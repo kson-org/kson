@@ -16,7 +16,7 @@ class PinsTest {
         assertNotNull(KsonCore.parseToAst(source).ksonValue, "should parse: $source")
 
     private fun compile(node: KsonValue, baseUri: UriReference, schemaDocumentIndex: SchemaDocumentIndex): JsonSchema? =
-        SchemaParser.parseSchemaElement(node, MessageSink(), baseUri, schemaDocumentIndex)
+        SchemaParser.parseSchemaElement(node, MessageSink(), baseUri, schemaDocumentIndex) as? JsonSchema
 
     private fun compiled(schema: String): JsonSchema {
         val node = kson(schema)

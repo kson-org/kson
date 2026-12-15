@@ -18,16 +18,26 @@ import org.kson.validation.Validator
 /** Fallback description used when a schema has no title, description, or recognizable structure to describe. */
 private const val GENERIC_OBJECT_SCHEMA_DESCRIPTION = "JSON Object Schema"
 
-/**
- * Base [JsonSchema] type that [KsonValue]s may be validated against
- */
-sealed interface JsonSchema: Validator {
+/** A value read at a schema position */
+sealed interface Subschema
+
+/** A schema that validates [KsonValue]s */
+sealed interface JsonSchema: Subschema, Validator {
   /**
    * A guaranteed non-null description for this schema that may be used in user-facing messages.  Should be defaulted
    * to something reasonable (if not as helpful) when the schema provides neither a description nor a title
    */
   fun descriptionWithDefault(): String
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext)
+}
+
+/** A value at a schema position that is not a schema */
+internal sealed interface NotASchema : Subschema {
+  /** A value that is neither an object nor a boolean */
+  data object Unreadable : NotASchema
+
+  /** A schema object whose `$ref` does not resolve */
+  data object DanglingRef : NotASchema
 }
 
 internal fun JsonSchema.isValid(
@@ -48,7 +58,7 @@ internal class JsonObjectSchema(
     val description: String?,
     val comment: String?,
     val default: KsonValue?,
-    val definitions: Map<KsonString, JsonSchema?>?,
+    val definitions: Map<KsonString, JsonSchema>?,
 
     private val typeValidator: TypeValidator?,
     private val schemaValidators: List<JsonSchemaValidator>
@@ -148,7 +158,7 @@ internal class JsonObjectSchema(
       ?.required
       ?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
 
-  private fun ownPropertySchemas(): Map<KsonString, JsonSchema?> =
+  private fun ownPropertySchemas(): Map<KsonString, Subschema> =
     schemaValidators.filterIsInstance<PropertiesValidator>()
       .firstOrNull()
       ?.propertySchemas ?: emptyMap()
