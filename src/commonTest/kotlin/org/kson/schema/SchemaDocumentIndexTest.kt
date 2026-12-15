@@ -64,9 +64,8 @@ class SchemaDocumentIndexTest {
     }
 
     @Test
-    fun resolvesEachRefUnderTheBaseUriItsSchemaIsReadUnder() {
-        // `first` is read under `outer`'s `$id`, while its own is ignored beside its `$ref`: the result is
-        // `outer`'s `second`, read under outer.json rather than first.json
+    fun resolvesARefBesideAnIdUnderTheParentSchemasId() {
+        // `first`'s `$ref` would name the root's `second` if it were resolved under the root's base URI
         val schema = $$"""
             properties:
               field:
@@ -184,8 +183,8 @@ class SchemaDocumentIndexTest {
     }
 
     @Test
-    fun doesNotIndexAValueAgainThroughARefByAnIndexWithALeadingZero() {
-        // indexing `x` again through the `$ref` would resolve its `$id` against the root instead of `second/`
+    fun doesNotResolveAPointerThroughAnArrayIndexWithALeadingZero() {
+        // `01` is not an RFC 6901 array index, so the `$ref` names nothing and `x` is read only under `second/`
         val schema = $$"""
             '$id': 'http://example.com/root.json'
             allOf:
