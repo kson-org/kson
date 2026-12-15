@@ -72,14 +72,18 @@ internal sealed interface CaretSite {
     }
 
     /**
-     * The caret is at neither a value nor a key: it's at whitespace, punctuation, a comment, or after a token the
+     * The caret isn't at the text of a key or value: it's at whitespace, punctuation, a comment, or after a token the
      * parser dropped
-     * - `name: <caret>`: on nothing, editing `/name`
-     * - `{a: 1, <caret>}`: on nothing, editing the object
-     * - `a: 1⏎co<caret>`: on nothing (the parser dropped `co`), editing the root object
+     *
+     * Some punctuation belongs to a value, and there the caret is on that value:
      * - `name:<caret> x`: on `/name` (the colon belongs to it), editing `/name`
      * - `tags: <caret>[red]`: on `/tags` (the `[` belongs to it), editing `/tags`
      * - `tags: [red, <caret>]`: on `/tags` (the `]` belongs to it), editing `/tags/1` (the item being written)
+     *
+     * Otherwise, it's on nothing:
+     * - `name: <caret>`: on nothing, editing `/name`
+     * - `{a: 1, <caret> }`: on nothing, editing the object
+     * - `a: 1⏎co<caret>`: on nothing (the parser dropped `co`), editing the root object
      *
      * An edit at these carets replaces nothing, except after an empty list item's dash, where it replaces the item:
      * - `items:⏎  - <caret>`: on nothing, editing `/items/0`, replacing `- `
