@@ -13,25 +13,25 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * Tests for how [IndexedSchemaDocuments] indexes schemas and resolves `$ref`s among them.
+ * Tests for how [SchemaDocumentIndex] indexes schemas and resolves `$ref`s among them.
  */
-class IndexedSchemaDocumentsTest {
+class SchemaDocumentIndexTest {
 
     private fun value(source: String): KsonObject = KsonCore.parseToAst(source).ksonValue as KsonObject
 
     /** Resolves [ref] as [schema]'s root `$ref` would be. */
     private fun resolveRef(schema: String, ref: String): RefResolution {
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value(schema)))
-        return indexedDocuments.resolveRef(ref, indexedDocuments.rootBaseUri)
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value(schema)))
+        return schemaDocumentIndex.resolveRef(ref, schemaDocumentIndex.rootBaseUri)
     }
 
     private fun resolve(schema: String): ResolvedRef {
         val root = value(schema)
         val properties = root.propertyLookup.getValue("properties") as KsonObject
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
-        val field = ResolvedRef(root, indexedDocuments.rootBaseUri)
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
+        val field = ResolvedRef(root, schemaDocumentIndex.rootBaseUri)
             .descend(listOf(properties, properties.propertyLookup.getValue("field")))
-        return indexedDocuments.resolveRefIfPresent(field.resolvedValue, field.resolvedValueBaseUri)
+        return schemaDocumentIndex.resolveRefIfPresent(field.resolvedValue, field.resolvedValueBaseUri)
     }
 
     /** Resolves [schema]'s property `field`, returning its `title` and base URI. */
@@ -39,9 +39,9 @@ class IndexedSchemaDocumentsTest {
 
     /** Resolves [schema]'s root, read under the URI it was retrieved from, returning its `title` and base URI. */
     private fun resolveRoot(schema: String): Pair<String?, String> {
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value(schema)))
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value(schema)))
         return titleAndBaseUri(
-            indexedDocuments.resolveRefIfPresent(indexedDocuments.root.value, indexedDocuments.rootBaseUri)
+            schemaDocumentIndex.resolveRefIfPresent(schemaDocumentIndex.root.value, schemaDocumentIndex.rootBaseUri)
         )
     }
 
@@ -443,9 +443,9 @@ class IndexedSchemaDocumentsTest {
             """.trimIndent()
             SchemaDocument(value(source), UriReference.parse("http://x.test/$name.json"))
         }
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value("{}")), documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value("{}")), documents)
 
-        val resolution = indexedDocuments.resolveRef("http://x.test/shared.json", indexedDocuments.rootBaseUri)
+        val resolution = schemaDocumentIndex.resolveRef("http://x.test/shared.json", schemaDocumentIndex.rootBaseUri)
 
         val shared = assertIs<RefResolution.Found>(resolution).target
         assertEquals("second" to "http://x.test/second.json", titleAndBaseUri(shared))
@@ -461,12 +461,12 @@ class IndexedSchemaDocumentsTest {
                     '$id': 'file:///other.json'
                     title: embedded
         """.trimIndent())
-        val indexedDocuments = IndexedSchemaDocuments(
+        val schemaDocumentIndex = SchemaDocumentIndex(
             SchemaDocument(root, UriReference.parse("file:///root.json")),
             listOf(SchemaDocument(value("title: supplied"), UriReference.parse("file:///other.json")))
         )
 
-        val resolution = indexedDocuments.resolveRef("file:///other.json", indexedDocuments.rootBaseUri)
+        val resolution = schemaDocumentIndex.resolveRef("file:///other.json", schemaDocumentIndex.rootBaseUri)
 
         val other = assertIs<RefResolution.Found>(resolution).target
         assertEquals("supplied" to "file:///other.json", titleAndBaseUri(other))
@@ -478,12 +478,12 @@ class IndexedSchemaDocumentsTest {
             '$id': 'file:///root.json'
             title: other
         """.trimIndent())
-        val indexedDocuments = IndexedSchemaDocuments(
+        val schemaDocumentIndex = SchemaDocumentIndex(
             SchemaDocument(value("title: root"), UriReference.parse("file:///root.json")),
             listOf(SchemaDocument(other, UriReference.parse("file:///other.json")))
         )
 
-        val resolution = indexedDocuments.resolveRef("file:///root.json", indexedDocuments.rootBaseUri)
+        val resolution = schemaDocumentIndex.resolveRef("file:///root.json", schemaDocumentIndex.rootBaseUri)
 
         val root = assertIs<RefResolution.Found>(resolution).target
         assertEquals("root" to "file:///root.json", titleAndBaseUri(root))
@@ -508,11 +508,11 @@ class IndexedSchemaDocumentsTest {
               mine:
                 title: mine
         """.trimIndent())
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
-        val baseUri = indexedDocuments.rootSubschemaBaseUri
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
+        val baseUri = schemaDocumentIndex.rootSubschemaBaseUri
 
-        val mine = assertIs<RefResolution.Found>(indexedDocuments.resolveRef("#/definitions/mine", baseUri)).target
-        val self = assertIs<RefResolution.Found>(indexedDocuments.resolveRef("#", baseUri)).target
+        val mine = assertIs<RefResolution.Found>(schemaDocumentIndex.resolveRef("#/definitions/mine", baseUri)).target
+        val self = assertIs<RefResolution.Found>(schemaDocumentIndex.resolveRef("#", baseUri)).target
 
         assertEquals("mine" to "http://json-schema.org/draft-07/schema", titleAndBaseUri(mine))
         assertEquals("root" to "", titleAndBaseUri(self))
@@ -520,12 +520,12 @@ class IndexedSchemaDocumentsTest {
 
     @Test
     fun resolvesTheMetaSchemaUriToADocumentSuppliedUnderIt() {
-        val indexedDocuments = IndexedSchemaDocuments(
+        val schemaDocumentIndex = SchemaDocumentIndex(
             SchemaDocument(value("{}")),
             listOf(SchemaDocument(value("title: custom"), UriReference.parse(KsonDraft7MetaSchema.ID)))
         )
 
-        val resolution = indexedDocuments.resolveRef(KsonDraft7MetaSchema.ID, indexedDocuments.rootBaseUri)
+        val resolution = schemaDocumentIndex.resolveRef(KsonDraft7MetaSchema.ID, schemaDocumentIndex.rootBaseUri)
 
         val metaSchema = assertIs<RefResolution.Found>(resolution).target
         assertEquals("custom" to KsonDraft7MetaSchema.ID, titleAndBaseUri(metaSchema))
@@ -539,14 +539,14 @@ class IndexedSchemaDocumentsTest {
               custom:
                 title: custom
         """.trimIndent())
-        val indexedDocuments = IndexedSchemaDocuments(
+        val schemaDocumentIndex = SchemaDocumentIndex(
             SchemaDocument(value("{}")),
             listOf(SchemaDocument(vendored, UriReference.parse("file:///vendored.json")))
         )
 
-        val resolution = indexedDocuments.resolveRef(
+        val resolution = schemaDocumentIndex.resolveRef(
             "http://json-schema.org/draft-07/schema#/definitions/custom",
-            indexedDocuments.rootBaseUri
+            schemaDocumentIndex.rootBaseUri
         )
 
         val custom = assertIs<RefResolution.Found>(resolution).target
@@ -569,11 +569,11 @@ class IndexedSchemaDocumentsTest {
         val allOf = $$"""allOf: [{ '$ref': 'http://x.test/shared.json#/extension/t' }]"""
         for (keys in listOf(listOf(definitions, allOf), listOf(allOf, definitions))) {
             val root = value(keys.joinToString("\n"))
-            val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, UriReference.parse("file:///root.json")))
+            val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root, UriReference.parse("file:///root.json")))
 
             assertEquals(
                 listOf(UriReference.parse("http://x.test/dep.json")),
-                indexedDocuments.missingDocumentUris,
+                schemaDocumentIndex.missingDocumentUris,
                 "keys in order ${root.propertyLookup.keys}"
             )
         }
@@ -603,11 +603,11 @@ class IndexedSchemaDocumentsTest {
         """.trimIndent()
         for (keys in listOf(listOf(allOf, definitions, extension), listOf(definitions, allOf, extension))) {
             val root = value(keys.joinToString("\n"))
-            val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, UriReference.parse("file:///root.json")))
+            val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root, UriReference.parse("file:///root.json")))
 
             assertEquals(
                 listOf(UriReference.parse("file:///dep.json")),
-                indexedDocuments.missingDocumentUris,
+                schemaDocumentIndex.missingDocumentUris,
                 "keys in order ${root.propertyLookup.keys}"
             )
         }

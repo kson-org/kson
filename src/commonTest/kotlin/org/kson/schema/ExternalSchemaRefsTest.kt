@@ -26,9 +26,9 @@ class ExternalSchemaRefsTest {
         return (schema?.propertyLookup?.get("title") as? KsonString)?.value
     }
 
-    /** The messages from validating [source] against the schema [indexedDocuments] was built for */
-    private fun validationMessages(indexedDocuments: IndexedSchemaDocuments, source: String): List<LoggedMessage> {
-        val schema = assertNotNull(SchemaParser.parseSchemaRoot(indexedDocuments, MessageSink()))
+    /** The messages from validating [source] against the schema [schemaDocumentIndex] was built for */
+    private fun validationMessages(schemaDocumentIndex: SchemaDocumentIndex, source: String): List<LoggedMessage> {
+        val schema = assertNotNull(SchemaParser.parseSchemaRoot(schemaDocumentIndex, MessageSink()))
         val messageSink = MessageSink()
         schema.validate(value(source), messageSink, SourceContext())
         return messageSink.loggedMessages()
@@ -53,14 +53,14 @@ class ExternalSchemaRefsTest {
             SchemaDocument(second, UriReference.parse("file:///schemas/common/second.json"))
         )
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/project/root.json"))
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument, documents)
 
-        val resolved = indexedDocuments.resolveRefIfPresent(root, indexedDocuments.rootBaseUri)
+        val resolved = schemaDocumentIndex.resolveRefIfPresent(root, schemaDocumentIndex.rootBaseUri)
 
         assertEquals("Target", title(resolved))
         assertEquals("file:///schemas/common/second.json", resolved.resolvedValueBaseUri.toString())
-        assertEquals(emptyList(), indexedDocuments.missingDocumentUris)
-        val messageTypes = validationMessages(indexedDocuments, "42").map { it.message.type }
+        assertEquals(emptyList(), schemaDocumentIndex.missingDocumentUris)
+        val messageTypes = validationMessages(schemaDocumentIndex, "42").map { it.message.type }
         assertEquals(listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH), messageTypes)
     }
 
@@ -80,20 +80,21 @@ class ExternalSchemaRefsTest {
             SchemaDocument(external, UriReference.parse("https://example.test/schemas/nested/value.json"))
         )
         val rootDocument = SchemaDocument(root, UriReference.parse("https://example.test/schemas/root.json"))
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument, documents)
         val canonicalRootUri = UriReference.parse("https://example.test/schemas/canonical/root.json")
         val nestedBaseUri = UriReference.parse("https://example.test/schemas/nested/")
 
-        val viaPointer =
-            assertIs<RefResolution.Found>(indexedDocuments.resolveRef("#/definitions/nested", canonicalRootUri)).target
-        val viaId = assertIs<RefResolution.Found>(indexedDocuments.resolveRef("../nested/", canonicalRootUri)).target
+        val viaPointer = assertIs<RefResolution.Found>(
+            schemaDocumentIndex.resolveRef("#/definitions/nested", canonicalRootUri)
+        ).target
+        val viaId = assertIs<RefResolution.Found>(schemaDocumentIndex.resolveRef("../nested/", canonicalRootUri)).target
         val viaNestedBaseUri =
-            assertIs<RefResolution.Found>(indexedDocuments.resolveRef("value.json", nestedBaseUri)).target
+            assertIs<RefResolution.Found>(schemaDocumentIndex.resolveRef("value.json", nestedBaseUri)).target
 
         assertEquals(canonicalRootUri, viaPointer.resolvedValueBaseUri)
         assertSame(viaPointer.resolvedValue, viaId.resolvedValue)
         assertEquals("External", title(viaNestedBaseUri))
-        assertEquals(emptyList(), indexedDocuments.missingDocumentUris)
+        assertEquals(emptyList(), schemaDocumentIndex.missingDocumentUris)
     }
 
     @Test
@@ -123,11 +124,11 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument)
 
         assertEquals(
             listOf(UriReference.parse("file:///schemas/shared.json"), UriReference.parse("file:///schemas/other.json")),
-            indexedDocuments.missingDocumentUris
+            schemaDocumentIndex.missingDocumentUris
         )
     }
 
@@ -141,9 +142,9 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument)
 
-        assertEquals(listOf(UriReference.parse("file:///schemas/other.json")), indexedDocuments.missingDocumentUris)
+        assertEquals(listOf(UriReference.parse("file:///schemas/other.json")), schemaDocumentIndex.missingDocumentUris)
     }
 
     @Test
@@ -156,10 +157,10 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val rootDocument = SchemaDocument(root, UriReference.parse("root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument)
 
         // quoted, as an empty URI prints as nothing
-        assertEquals(emptyList(), indexedDocuments.missingDocumentUris.map { "'$it'" })
+        assertEquals(emptyList(), schemaDocumentIndex.missingDocumentUris.map { "'$it'" })
     }
 
     @Test
@@ -171,11 +172,11 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val documents = listOf("a", "b").map { SchemaDocument(shared, UriReference.parse("file:///$it/shared.json")) }
 
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value("{}")), documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value("{}")), documents)
 
         assertEquals(
             listOf(UriReference.parse("file:///a/dependency.json"), UriReference.parse("file:///b/dependency.json")),
-            indexedDocuments.missingDocumentUris
+            schemaDocumentIndex.missingDocumentUris
         )
     }
 
@@ -190,13 +191,13 @@ class ExternalSchemaRefsTest {
         )
         val rootDocument = SchemaDocument(root, UriReference.parse("https://example.test/root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument, documents)
 
-        assertEquals(emptyList(), indexedDocuments.missingDocumentUris)
-        val chainEnd = indexedDocuments.resolveRefIfPresent(root, indexedDocuments.rootBaseUri)
+        assertEquals(emptyList(), schemaDocumentIndex.missingDocumentUris)
+        val chainEnd = schemaDocumentIndex.resolveRefIfPresent(root, schemaDocumentIndex.rootBaseUri)
         val cycle = assertIs<UnresolvedRef.Cycle>(chainEnd.unresolvedRef)
         assertSame((b as KsonObject).propertyLookup[$$"$ref"], cycle.ref)
-        val messageTypes = validationMessages(indexedDocuments, "42").map { it.message.type }
+        val messageTypes = validationMessages(schemaDocumentIndex, "42").map { it.message.type }
         assertEquals(listOf(MessageType.SCHEMA_REF_CYCLE), messageTypes)
     }
 
@@ -210,14 +211,14 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val documents = listOf(SchemaDocument(external, UriReference.parse("file:///types.json")))
         val rootDocument = SchemaDocument(value("{}"), UriReference.parse("file:///root.json"))
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument, documents)
         val pointer = "#/definitions/str"
 
         val viaRetrievalUri = assertIs<RefResolution.Found>(
-            indexedDocuments.resolveRef("file:///types.json$pointer", indexedDocuments.rootBaseUri)
+            schemaDocumentIndex.resolveRef("file:///types.json$pointer", schemaDocumentIndex.rootBaseUri)
         ).target
         val viaId = assertIs<RefResolution.Found>(
-            indexedDocuments.resolveRef("https://canonical.test/types.json$pointer", indexedDocuments.rootBaseUri)
+            schemaDocumentIndex.resolveRef("https://canonical.test/types.json$pointer", schemaDocumentIndex.rootBaseUri)
         ).target
 
         assertSame(viaRetrievalUri.resolvedValue, viaId.resolvedValue)
@@ -251,9 +252,9 @@ class ExternalSchemaRefsTest {
         )
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument, documents)
 
-        assertEquals(emptyList(), indexedDocuments.missingDocumentUris)
+        assertEquals(emptyList(), schemaDocumentIndex.missingDocumentUris)
         val finiteChain = """
             value: 1
             next:
@@ -261,13 +262,13 @@ class ExternalSchemaRefsTest {
               next:
                 value: 3
         """.trimIndent()
-        assertEquals(emptyList(), validationMessages(indexedDocuments, finiteChain))
+        assertEquals(emptyList(), validationMessages(schemaDocumentIndex, finiteChain))
         val badThirdValue = """
             next:
               next:
                 value: bad
         """.trimIndent()
-        val messages = validationMessages(indexedDocuments, badThirdValue)
+        val messages = validationMessages(schemaDocumentIndex, badThirdValue)
         assertEquals(listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH), messages.map { it.message.type })
         assertEquals(listOf(Location(Coordinates(2, 11), Coordinates(2, 14), 25, 28)), messages.map { it.location })
     }
@@ -282,10 +283,10 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val documents = listOf(SchemaDocument(external, UriReference.parse("file:///types.json")))
         val rootDocument = SchemaDocument(value("{}"), UriReference.parse("file:///root.json"))
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument, documents)
 
         val target = assertIs<RefResolution.Found>(
-            indexedDocuments.resolveRef("types.json#/extension/target", indexedDocuments.rootBaseUri)
+            schemaDocumentIndex.resolveRef("types.json#/extension/target", schemaDocumentIndex.rootBaseUri)
         ).target
 
         assertEquals("file:///types.json", target.resolvedValueBaseUri.toString())
@@ -306,8 +307,8 @@ class ExternalSchemaRefsTest {
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
         val typesDocument = SchemaDocument(types, UriReference.parse("file:///schemas/types.json"))
 
-        val incomplete = IndexedSchemaDocuments(rootDocument)
-        val complete = IndexedSchemaDocuments(rootDocument, listOf(typesDocument))
+        val incomplete = SchemaDocumentIndex(rootDocument)
+        val complete = SchemaDocumentIndex(rootDocument, listOf(typesDocument))
 
         assertEquals(listOf(UriReference.parse("file:///schemas/types.json")), incomplete.missingDocumentUris)
         assertEquals(emptyList(), complete.missingDocumentUris)
@@ -334,10 +335,10 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument)
 
-        assertEquals("file:///schemas/canonical/root.json", indexedDocuments.rootSubschemaBaseUri.toString())
-        val messageTypes = validationMessages(indexedDocuments, "field: 42").map { it.message.type }
+        assertEquals("file:///schemas/canonical/root.json", schemaDocumentIndex.rootSubschemaBaseUri.toString())
+        val messageTypes = validationMessages(schemaDocumentIndex, "field: 42").map { it.message.type }
         assertEquals(listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH), messageTypes)
     }
 
@@ -356,8 +357,8 @@ class ExternalSchemaRefsTest {
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
         val typesDocument = SchemaDocument(types, UriReference.parse("file:///schemas/canonical/types.json"))
 
-        val incomplete = IndexedSchemaDocuments(rootDocument)
-        val complete = IndexedSchemaDocuments(rootDocument, listOf(typesDocument))
+        val incomplete = SchemaDocumentIndex(rootDocument)
+        val complete = SchemaDocumentIndex(rootDocument, listOf(typesDocument))
 
         assertEquals(listOf(UriReference.parse("file:///schemas/canonical/types.json")), incomplete.missingDocumentUris)
         assertEquals(emptyList(), complete.missingDocumentUris)
@@ -379,8 +380,8 @@ class ExternalSchemaRefsTest {
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
         val typesDocument = SchemaDocument(types, UriReference.parse("file:///schemas/types.json"))
 
-        val incomplete = IndexedSchemaDocuments(rootDocument)
-        val complete = IndexedSchemaDocuments(rootDocument, listOf(typesDocument))
+        val incomplete = SchemaDocumentIndex(rootDocument)
+        val complete = SchemaDocumentIndex(rootDocument, listOf(typesDocument))
 
         assertEquals(listOf(UriReference.parse("file:///schemas/types.json")), incomplete.missingDocumentUris)
         assertEquals(emptyList(), complete.missingDocumentUris)
@@ -406,11 +407,11 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument)
 
         assertEquals(
             listOf(UriReference.parse("file:///schemas/x-dependency.json")),
-            indexedDocuments.missingDocumentUris
+            schemaDocumentIndex.missingDocumentUris
         )
     }
 
@@ -429,8 +430,8 @@ class ExternalSchemaRefsTest {
         val childDocument = SchemaDocument(child, UriReference.parse("file:///schemas/child.json"))
         val nextDocument = SchemaDocument(next, UriReference.parse("file:///schemas/next.json"))
 
-        val incomplete = IndexedSchemaDocuments(rootDocument, listOf(childDocument))
-        val complete = IndexedSchemaDocuments(rootDocument, listOf(childDocument, nextDocument))
+        val incomplete = SchemaDocumentIndex(rootDocument, listOf(childDocument))
+        val complete = SchemaDocumentIndex(rootDocument, listOf(childDocument, nextDocument))
 
         assertEquals(listOf(UriReference.parse("file:///schemas/next.json")), incomplete.missingDocumentUris)
         assertEquals(emptyList(), complete.missingDocumentUris)
@@ -453,9 +454,9 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument)
 
-        assertEquals(listOf(UriReference.parse("file:///schemas/used.json")), indexedDocuments.missingDocumentUris)
+        assertEquals(listOf(UriReference.parse("file:///schemas/used.json")), schemaDocumentIndex.missingDocumentUris)
     }
 
     @Test
@@ -487,8 +488,8 @@ class ExternalSchemaRefsTest {
         val childDocument = SchemaDocument(child, UriReference.parse("file:///schemas/child.json"))
         val nextDocument = SchemaDocument(next, UriReference.parse("file:///schemas/types/next.json"))
 
-        val incomplete = IndexedSchemaDocuments(rootDocument, listOf(childDocument))
-        val complete = IndexedSchemaDocuments(rootDocument, listOf(childDocument, nextDocument))
+        val incomplete = SchemaDocumentIndex(rootDocument, listOf(childDocument))
+        val complete = SchemaDocumentIndex(rootDocument, listOf(childDocument, nextDocument))
 
         assertEquals(listOf(UriReference.parse("file:///schemas/types/next.json")), incomplete.missingDocumentUris)
         assertEquals(emptyList(), complete.missingDocumentUris)
@@ -532,8 +533,8 @@ class ExternalSchemaRefsTest {
             """.trimIndent())
             val rootDocument = SchemaDocument(root, UriReference.parse("file:///s/root.json"))
 
-            val incomplete = IndexedSchemaDocuments(rootDocument)
-            val complete = IndexedSchemaDocuments(rootDocument, documents)
+            val incomplete = SchemaDocumentIndex(rootDocument)
+            val complete = SchemaDocumentIndex(rootDocument, documents)
 
             assertEquals(
                 listOf(UriReference.parse("file:///s/x/y.json")),
@@ -564,9 +565,9 @@ class ExternalSchemaRefsTest {
         """.trimIndent())
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///s/root.json"))
 
-        val indexedDocuments = IndexedSchemaDocuments(rootDocument)
+        val schemaDocumentIndex = SchemaDocumentIndex(rootDocument)
 
-        assertEquals(listOf(UriReference.parse("file:///s/x/y.json")), indexedDocuments.missingDocumentUris)
+        assertEquals(listOf(UriReference.parse("file:///s/x/y.json")), schemaDocumentIndex.missingDocumentUris)
     }
 
     @Test
@@ -585,7 +586,7 @@ class ExternalSchemaRefsTest {
 
         for (retrievalUri in listOf(null, UriReference.parse(""), UriReference.parse("#/definitions"))) {
             assertFailsWith<IllegalArgumentException>("retrieval URI '$retrievalUri'") {
-                IndexedSchemaDocuments(SchemaDocument(root), listOf(SchemaDocument(document, retrievalUri)))
+                SchemaDocumentIndex(SchemaDocument(root), listOf(SchemaDocument(document, retrievalUri)))
             }
         }
     }

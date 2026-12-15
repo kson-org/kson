@@ -11,11 +11,11 @@ import org.kson.value.*
  */
 internal object SchemaParser {
     /**
-     * Parse the root of [indexedDocuments] as a complete JSON Schema, not a sub-schema.
+     * Parse the root of [schemaDocumentIndex] as a complete JSON Schema, not a sub-schema.
      * See [parseSchemaElement] for sub-schema parsing.
      */
-    fun parseSchemaRoot(indexedDocuments: IndexedSchemaDocuments, messageSink: MessageSink): JsonSchema? =
-        parseSchemaElement(indexedDocuments.root.value, messageSink, indexedDocuments.rootBaseUri, indexedDocuments)
+    fun parseSchemaRoot(schemaDocumentIndex: SchemaDocumentIndex, messageSink: MessageSink): JsonSchema? =
+        parseSchemaElement(schemaDocumentIndex.root.value, messageSink, schemaDocumentIndex.rootBaseUri, schemaDocumentIndex)
 
     /**
      *  Parse [schemaValue] as a JSON sub-schema. See [parseSchemaRoot] for full schema parsing.
@@ -23,18 +23,18 @@ internal object SchemaParser {
      *  @param schemaValue The schema value to parse
      *  @param messageSink The message sink for errors
      *  @param currentBaseUri The current base URI context for resolving references
-     *  @param indexedDocuments The indexed documents for resolving $id and $ref references
+     *  @param schemaDocumentIndex The indexed documents for resolving $id and $ref references
      */
     fun parseSchemaElement(
         schemaValue: KsonValue,
         messageSink: MessageSink,
         currentBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         propertyName: String? = null
     ): JsonSchema? {
         return when (schemaValue) {
             is KsonBoolean -> JsonBooleanSchema(schemaValue.value)
-            is KsonObject -> parseObjectSchema(schemaValue, messageSink, currentBaseUri, indexedDocuments, propertyName = propertyName)
+            is KsonObject -> parseObjectSchema(schemaValue, messageSink, currentBaseUri, schemaDocumentIndex, propertyName = propertyName)
             else -> {
                 messageSink.error(schemaValue.location, SCHEMA_OBJECT_OR_BOOLEAN.create())
                 null
@@ -46,12 +46,12 @@ internal object SchemaParser {
         schemaObject: KsonObject,
         messageSink: MessageSink,
         currentBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         propertyName: String? = null
     ): JsonSchema? {
         val schemaProperties = schemaObject.propertyLookup
 
-        when (val refOutcome = tryResolveRef(schemaObject, currentBaseUri, indexedDocuments, messageSink)) {
+        when (val refOutcome = tryResolveRef(schemaObject, currentBaseUri, schemaDocumentIndex, messageSink)) {
             is RefOutcome.Resolved -> return refOutcome.schema
             is RefOutcome.Failed -> return null
             is RefOutcome.NotPresent -> Unit // fall through to parse the remaining keywords
@@ -60,7 +60,7 @@ internal object SchemaParser {
         reportNonStringId(schemaObject, messageSink)
         val updatedBaseUri = currentBaseUri.withIdOf(schemaObject)
 
-        val metadata = parseMetadata(schemaProperties, updatedBaseUri, indexedDocuments, messageSink)
+        val metadata = parseMetadata(schemaProperties, updatedBaseUri, schemaDocumentIndex, messageSink)
         val typeValidator = parseTypeValidator(schemaProperties, propertyName, messageSink)
 
         // Order here drives the order errors land in messageSink; preserve it.
@@ -78,16 +78,16 @@ internal object SchemaParser {
 
             addIfNotNull(parseEnumValidator(schemaProperties, messageSink))
 
-            addIfNotNull(parseItemsValidator(schemaProperties, updatedBaseUri, indexedDocuments, messageSink))
+            addIfNotNull(parseItemsValidator(schemaProperties, updatedBaseUri, schemaDocumentIndex, messageSink))
 
-            addIfNotNull(parseSubSchemaValidator(schemaProperties, "contains", updatedBaseUri, indexedDocuments, messageSink, ::ContainsValidator))
+            addIfNotNull(parseSubSchemaValidator(schemaProperties, "contains", updatedBaseUri, schemaDocumentIndex, messageSink, ::ContainsValidator))
 
             addIfNotNull(parseIntegerValidator(schemaProperties, "minItems", messageSink, ::MinItemsValidator))
             addIfNotNull(parseIntegerValidator(schemaProperties, "maxItems", messageSink, ::MaxItemsValidator))
 
             addIfNotNull(parseUniqueItemsValidator(schemaProperties, messageSink))
 
-            addIfNotNull(parsePropertyValidators(schemaProperties, metadata.title, updatedBaseUri, indexedDocuments, messageSink))
+            addIfNotNull(parsePropertyValidators(schemaProperties, metadata.title, updatedBaseUri, schemaDocumentIndex, messageSink))
 
             addIfNotNull(parseRequiredValidator(schemaProperties, messageSink))
 
@@ -96,17 +96,17 @@ internal object SchemaParser {
 
             addIfNotNull(schemaProperties["const"]?.let(::ConstValidator))
 
-            addIfNotNull(parseSchemaListValidator(schemaProperties, "allOf", updatedBaseUri, indexedDocuments, messageSink, ::AllOfValidator))
-            addIfNotNull(parseSchemaListValidator(schemaProperties, "anyOf", updatedBaseUri, indexedDocuments, messageSink, ::AnyOfValidator))
-            addIfNotNull(parseSchemaListValidator(schemaProperties, "oneOf", updatedBaseUri, indexedDocuments, messageSink, ::OneOfValidator))
+            addIfNotNull(parseSchemaListValidator(schemaProperties, "allOf", updatedBaseUri, schemaDocumentIndex, messageSink, ::AllOfValidator))
+            addIfNotNull(parseSchemaListValidator(schemaProperties, "anyOf", updatedBaseUri, schemaDocumentIndex, messageSink, ::AnyOfValidator))
+            addIfNotNull(parseSchemaListValidator(schemaProperties, "oneOf", updatedBaseUri, schemaDocumentIndex, messageSink, ::OneOfValidator))
 
-            addIfNotNull(parseSubSchemaValidator(schemaProperties, "not", updatedBaseUri, indexedDocuments, messageSink, ::NotValidator))
+            addIfNotNull(parseSubSchemaValidator(schemaProperties, "not", updatedBaseUri, schemaDocumentIndex, messageSink, ::NotValidator))
 
-            addIfNotNull(parseIfThenElseValidator(schemaProperties, updatedBaseUri, indexedDocuments, messageSink))
+            addIfNotNull(parseIfThenElseValidator(schemaProperties, updatedBaseUri, schemaDocumentIndex, messageSink))
 
-            addIfNotNull(parseDependenciesValidator(schemaProperties, updatedBaseUri, indexedDocuments, messageSink))
+            addIfNotNull(parseDependenciesValidator(schemaProperties, updatedBaseUri, schemaDocumentIndex, messageSink))
 
-            addIfNotNull(parseSubSchemaValidator(schemaProperties, "propertyNames", updatedBaseUri, indexedDocuments, messageSink, ::PropertyNamesValidator))
+            addIfNotNull(parseSubSchemaValidator(schemaProperties, "propertyNames", updatedBaseUri, schemaDocumentIndex, messageSink, ::PropertyNamesValidator))
         }
 
         return JsonObjectSchema(
@@ -163,12 +163,12 @@ internal object SchemaParser {
         schemaProperties: Map<String, KsonValue>,
         key: String,
         updatedBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
         factory: (JsonSchema) -> JsonSchemaValidator,
     ): JsonSchemaValidator? {
         val value = schemaProperties[key] ?: return null
-        val schema = parseSchemaElement(value, messageSink, updatedBaseUri, indexedDocuments) ?: return null
+        val schema = parseSchemaElement(value, messageSink, updatedBaseUri, schemaDocumentIndex) ?: return null
         return factory(schema)
     }
 
@@ -182,7 +182,7 @@ internal object SchemaParser {
         schemaProperties: Map<String, KsonValue>,
         key: String,
         updatedBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
         factory: (List<JsonSchema>) -> JsonSchemaValidator,
     ): JsonSchemaValidator? {
@@ -193,7 +193,7 @@ internal object SchemaParser {
         }
         val entries = ArrayList<JsonSchema>()
         for (element in value.elements) {
-            entries.add(parseSchemaElement(element, messageSink, updatedBaseUri, indexedDocuments) ?: continue)
+            entries.add(parseSchemaElement(element, messageSink, updatedBaseUri, schemaDocumentIndex) ?: continue)
         }
         return factory(entries)
     }
@@ -221,7 +221,7 @@ internal object SchemaParser {
     private fun tryResolveRef(
         schemaObject: KsonObject,
         currentBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
     ): RefOutcome {
         val refString = schemaObject.propertyLookup[$$"$ref"] ?: return RefOutcome.NotPresent
@@ -229,14 +229,14 @@ internal object SchemaParser {
             messageSink.error(refString.location, SCHEMA_STRING_REQUIRED.create($$"$ref"))
             return RefOutcome.NotPresent
         }
-        val target = when (val resolution = indexedDocuments.resolveRef(refString.value, currentBaseUri)) {
+        val target = when (val resolution = schemaDocumentIndex.resolveRef(refString.value, currentBaseUri)) {
             is RefResolution.Found -> resolution.target
             is RefResolution.Failure -> {
                 reportUnresolvedRef(UnresolvedRef.MissingTarget(refString, resolution), messageSink)
                 return RefOutcome.Failed
             }
         }
-        val refValidator = RefValidator(target, indexedDocuments, refString.value)
+        val refValidator = RefValidator(target, schemaDocumentIndex, refString.value)
         return RefOutcome.Resolved(
             JsonObjectSchema(null, null, null, null, null, null, listOf(refValidator))
         )
@@ -275,7 +275,7 @@ internal object SchemaParser {
     private fun parseMetadata(
         schemaProperties: Map<String, KsonValue>,
         updatedBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
     ): SchemaMetadata {
         val title = schemaProperties["title"]?.let { titleValue ->
@@ -292,7 +292,7 @@ internal object SchemaParser {
         val definitions = schemaProperties["definitions"]?.let { definitionsValue ->
             if (definitionsValue is KsonObject) {
                 definitionsValue.propertyMap.entries.associate { (_, value) ->
-                    value.propName to parseSchemaElement(value.propValue, messageSink, updatedBaseUri, indexedDocuments)
+                    value.propName to parseSchemaElement(value.propValue, messageSink, updatedBaseUri, schemaDocumentIndex)
                 }
             } else {
                 messageSink.error(definitionsValue.location, SCHEMA_OBJECT_REQUIRED.create("definitions"))
@@ -364,13 +364,13 @@ internal object SchemaParser {
         schemaProperties: Map<String, KsonValue>,
         title: String?,
         updatedBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
     ): JsonSchemaValidator? {
         val propertySchemas = schemaProperties["properties"]?.let { properties ->
             if (properties is KsonObject) {
                 properties.propertyMap.entries.associate { (_, value) ->
-                    value.propName to parseSchemaElement(value.propValue, messageSink, updatedBaseUri, indexedDocuments, value.propName.value)
+                    value.propName to parseSchemaElement(value.propValue, messageSink, updatedBaseUri, schemaDocumentIndex, value.propName.value)
                 }
             } else {
                 messageSink.error(properties.location, SCHEMA_OBJECT_REQUIRED.create("properties"))
@@ -384,7 +384,7 @@ internal object SchemaParser {
                 for ((_, prop) in patternProperties.propertyMap.entries) {
                     runCatching { Regex(prop.propName.value) }
                         .onSuccess { regex ->
-                            val schema = parseSchemaElement(prop.propValue, messageSink, updatedBaseUri, indexedDocuments)
+                            val schema = parseSchemaElement(prop.propValue, messageSink, updatedBaseUri, schemaDocumentIndex)
                             validEntries.add(CompiledPatternSchema(regex, schema))
                         }
                         .onFailure { messageSink.error(prop.propName.location, SCHEMA_INVALID_REGEX.create("patternProperties", prop.propName.value)) }
@@ -403,7 +403,7 @@ internal object SchemaParser {
                     title,
                     propertySchemas.orEmpty().keys.map { it.value },
                     compiledPatterns.orEmpty().map { it.regex.pattern })
-                else -> parseSchemaElement(additionalProperties, messageSink, updatedBaseUri, indexedDocuments)
+                else -> parseSchemaElement(additionalProperties, messageSink, updatedBaseUri, schemaDocumentIndex)
                     ?.let { AdditionalPropertiesSchemaValidator(it) }
             }
         }
@@ -475,22 +475,22 @@ internal object SchemaParser {
     private fun parseItemsValidator(
         schemaProperties: Map<String, KsonValue>,
         updatedBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
     ): JsonSchemaValidator? {
         val itemsValue = schemaProperties["items"] ?: return null
         if (itemsValue is KsonList) {
             val tupleSchemas = itemsValue.elements.mapNotNull {
-                parseSchemaElement(it, messageSink, updatedBaseUri, indexedDocuments)
+                parseSchemaElement(it, messageSink, updatedBaseUri, schemaDocumentIndex)
             }
             val additionalItems = parseAdditionalItemsValidator(
-                schemaProperties, tupleSchemas.size, messageSink, updatedBaseUri, indexedDocuments
+                schemaProperties, tupleSchemas.size, messageSink, updatedBaseUri, schemaDocumentIndex
             )
             return ItemsValidator(LeadingItemsTupleValidator(tupleSchemas), additionalItems)
         }
-        val itemsSchema = parseSchemaElement(itemsValue, messageSink, updatedBaseUri, indexedDocuments) ?: return null
+        val itemsSchema = parseSchemaElement(itemsValue, messageSink, updatedBaseUri, schemaDocumentIndex) ?: return null
         val additionalItems = parseAdditionalItemsValidator(
-            schemaProperties, 0, messageSink, updatedBaseUri, indexedDocuments
+            schemaProperties, 0, messageSink, updatedBaseUri, schemaDocumentIndex
         )
         return ItemsValidator(LeadingItemsSchemaValidator(itemsSchema), additionalItems)
     }
@@ -527,17 +527,17 @@ internal object SchemaParser {
     private fun parseIfThenElseValidator(
         schemaProperties: Map<String, KsonValue>,
         updatedBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
     ): JsonSchemaValidator? {
         val ifSchema = schemaProperties["if"]?.let {
-            parseSchemaElement(it, messageSink, updatedBaseUri, indexedDocuments)
+            parseSchemaElement(it, messageSink, updatedBaseUri, schemaDocumentIndex)
         }
         val thenSchema = schemaProperties["then"]?.let {
-            parseSchemaElement(it, messageSink, updatedBaseUri, indexedDocuments)
+            parseSchemaElement(it, messageSink, updatedBaseUri, schemaDocumentIndex)
         }
         val elseSchema = schemaProperties["else"]?.let {
-            parseSchemaElement(it, messageSink, updatedBaseUri, indexedDocuments)
+            parseSchemaElement(it, messageSink, updatedBaseUri, schemaDocumentIndex)
         }
         return ifSchema?.let { IfValidator(it, thenSchema, elseSchema) }
     }
@@ -551,7 +551,7 @@ internal object SchemaParser {
     private fun parseDependenciesValidator(
         schemaProperties: Map<String, KsonValue>,
         updatedBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
     ): JsonSchemaValidator? {
         val dependencies = schemaProperties["dependencies"] ?: return null
@@ -561,7 +561,7 @@ internal object SchemaParser {
         }
         val dependencyMap = buildMap<String, DependencyValidator> {
             dependencies.propertyLookup.forEach { (key, value) ->
-                parseSingleDependency(value, updatedBaseUri, indexedDocuments, messageSink)?.let { put(key, it) }
+                parseSingleDependency(value, updatedBaseUri, schemaDocumentIndex, messageSink)?.let { put(key, it) }
             }
         }
         return DependenciesValidator(dependencyMap)
@@ -576,7 +576,7 @@ internal object SchemaParser {
     private fun parseSingleDependency(
         value: KsonValue,
         updatedBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         messageSink: MessageSink,
     ): DependencyValidator? {
         if (value is KsonList) {
@@ -590,7 +590,7 @@ internal object SchemaParser {
             }
             return DependencyValidatorArray(dependencyArrayEntries)
         }
-        val depSchema = parseSchemaElement(value, messageSink, updatedBaseUri, indexedDocuments) ?: return null
+        val depSchema = parseSchemaElement(value, messageSink, updatedBaseUri, schemaDocumentIndex) ?: return null
         return DependencyValidatorSchema(depSchema)
     }
 
@@ -599,7 +599,7 @@ internal object SchemaParser {
         tupleLength: Int,
         messageSink: MessageSink,
         currentBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments
+        schemaDocumentIndex: SchemaDocumentIndex
     ): AdditionalItemsValidator? {
         return schemaProperties["additionalItems"]?.let { additionalItems ->
             when (additionalItems) {
@@ -608,7 +608,7 @@ internal object SchemaParser {
                     additionalItems,
                     messageSink,
                     currentBaseUri,
-                    indexedDocuments
+                    schemaDocumentIndex
                 )?.let { AdditionalItemsSchemaValidator(it) }
             }
         }
