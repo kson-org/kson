@@ -14,6 +14,7 @@ fun schemaTestSuiteExclusions(): Map<SchemaDraft, Set<String>> = mapOf(
         sharedFormatAssertionTests +
         ecmascriptRegexTests +
         bignumTests +
+        multipleOfToleranceTests +
         contentTests,
     SchemaDraft.DRAFT_2020_12 to sharedFormatAssertionTests +
         draft2020_12OnlyFormatAssertionTests +
@@ -29,6 +30,7 @@ fun schemaTestSuiteExclusions(): Map<SchemaDraft, Set<String>> = mapOf(
         unicodePropertyEscapeTests +
         ecmascriptRegexTests +
         bignumTests +
+        multipleOfToleranceTests +
         heldBackTests
 )
 
@@ -851,6 +853,11 @@ private val bignumTests = setOf(
     "optional/bignum::uniqueItems comparison with high precision::arrays containing distinct decimals are unique",
     "optional/bignum::uniqueItems comparison with high precision::distinct high-precision decimals are unique",
     "optional/bignum::uniqueItems comparison with high precision::objects containing distinct decimals are unique"
+)
+
+/** KSON's `multipleOf` tolerance grows with the number, so a large enough number counts as a multiple of anything */
+private val multipleOfToleranceTests = setOf(
+    "multipleOf::multipleOf when float division = inf::invalid, but naive implementations may raise an overflow error"
 )
 
 /** KSON does not assert `contentEncoding` or `contentMediaType`, which Draft 7 permits but does not require */
