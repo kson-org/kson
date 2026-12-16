@@ -6,7 +6,7 @@ import org.kson.ast.*
 import org.kson.parser.*
 import org.kson.parser.messages.MessageType
 import org.kson.parser.messages.MessageType.SCHEMA_EMPTY_SCHEMA
-import org.kson.schema.IndexedSchemaDocuments
+import org.kson.schema.SchemaDocumentIndex
 import org.kson.schema.JsonSchema
 import org.kson.schema.SchemaDocument
 import org.kson.schema.SchemaParser
@@ -112,7 +112,7 @@ object KsonCore {
             ?: return SchemaParseResult(null, astParseResult.messages)
 
         val messageSink = MessageSink()
-        val jsonSchema = SchemaParser.parseSchemaRoot(IndexedSchemaDocuments(SchemaDocument(ksonValue)), messageSink)
+        val jsonSchema = SchemaParser.parseSchemaRoot(SchemaDocumentIndex(SchemaDocument(ksonValue)), messageSink)
         return SchemaParseResult(jsonSchema, messageSink.loggedMessages())
     }
 

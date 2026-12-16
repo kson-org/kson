@@ -7,51 +7,45 @@ import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 /**
- * Tests for how [IndexedSchemaDocuments] indexes schemas and resolves `$ref`s among them.
+ * Tests for how [SchemaDocumentIndex] indexes schemas and resolves `$ref`s among them.
  */
-class IndexedSchemaDocumentsTest {
+class SchemaDocumentIndexTest {
+
+    /** The parts of a [ResolvedRef] these tests compare */
+    private data class Resolved(val title: String?, val baseUri: String, val endsAtUnresolvedRef: Boolean = false) {
+        constructor(resolved: ResolvedRef) : this(
+            ((resolved.resolvedValue as KsonObject).propertyLookup["title"] as? KsonString)?.value,
+            resolved.resolvedValueBaseUri.toString(),
+            resolved.endsAtUnresolvedRef
+        )
+    }
 
     private fun value(source: String): KsonObject = KsonCore.parseToAst(source).ksonValue as KsonObject
 
     /** Resolves [ref] as [schema]'s root `$ref` would be. */
     private fun resolveRef(schema: String, ref: String): RefResolution {
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value(schema)))
-        return indexedDocuments.resolveRef(ref, indexedDocuments.rootBaseUri)
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value(schema)))
+        return schemaDocumentIndex.resolveRef(ref, schemaDocumentIndex.rootBaseUri)
     }
 
-    private fun resolve(schema: String): ResolvedRef {
-        val root = value(schema)
-        val properties = root.propertyLookup.getValue("properties") as KsonObject
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
-        val field = ResolvedRef(root, indexedDocuments.rootBaseUri)
-            .descend(listOf(properties, properties.propertyLookup.getValue("field")))
-        return indexedDocuments.resolveRefIfPresent(field.resolvedValue, field.resolvedValueBaseUri)
+    /** Resolves the `$ref` of the value at [pointer] in [schema], following any chain of `$ref`s */
+    private fun resolveRefAt(schema: String, pointer: String): Resolved {
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value(schema)))
+        val resolution = schemaDocumentIndex.resolveRef("#$pointer", schemaDocumentIndex.rootBaseUri)
+        val holder = assertIs<RefResolution.Found>(resolution, "no value at $pointer").target
+        return Resolved(schemaDocumentIndex.resolveRefIfPresent(holder.resolvedValue, holder.resolvedValueBaseUri))
     }
 
-    /** Resolves [schema]'s property `field`, returning its `title` and base URI. */
-    private fun resolveField(schema: String): Pair<String?, String> = titleAndBaseUri(resolve(schema))
+    /** The schema this resolution found */
+    private fun RefResolution.found(): Resolved = Resolved(assertIs<RefResolution.Found>(this).target)
 
-    /** Resolves [schema]'s root, read under the URI it was retrieved from, returning its `title` and base URI. */
-    private fun resolveRoot(schema: String): Pair<String?, String> {
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value(schema)))
-        return titleAndBaseUri(
-            indexedDocuments.resolveRefIfPresent(indexedDocuments.root.value, indexedDocuments.rootBaseUri)
-        )
-    }
-
-    private fun titleAndBaseUri(resolved: ResolvedRef): Pair<String?, String> {
-        val title = (resolved.resolvedValue as KsonObject).propertyLookup["title"] as? KsonString
-        return title?.value to resolved.resolvedValueBaseUri.toString()
-    }
-
-    /** Whether resolving [schema]'s property `field` ends at a `$ref` it couldn't follow. */
-    private fun endsAtUnresolvedRef(schema: String): Boolean = resolve(schema).endsAtUnresolvedRef
+    /** An `allOf` of `$ref`s to [refs], which the index follows in that order */
+    private fun allOfRefs(refs: List<String>): String =
+        refs.joinToString(prefix = "allOf: [", postfix = "]\n") { $$"{ '$ref': '$$it' }" }
 
     @Test
     fun followsAChainOfRefs() {
@@ -70,14 +64,12 @@ class IndexedSchemaDocumentsTest {
               second:
                 title: second
         """.trimIndent()
-        assertEquals("second" to "", resolveField(schema))
-        assertFalse(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved("second", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
-    fun resolvesEachRefUnderTheBaseUriItsSchemaIsReadUnder() {
-        // `first` is read under `outer`'s `$id`, while its own is ignored beside its `$ref`: the result is
-        // `outer`'s `second`, read under outer.json rather than first.json
+    fun resolvesARefBesideAnIdUnderTheParentSchemasId() {
+        // `first`'s `$ref` would name the root's `second` if it were resolved under the root's base URI
         val schema = $$"""
             properties:
               field:
@@ -100,7 +92,10 @@ class IndexedSchemaDocumentsTest {
               second:
                 title: 'root second'
         """.trimIndent()
-        assertEquals("outer second" to "http://example.com/outer.json", resolveField(schema))
+        assertEquals(
+            Resolved("outer second", "http://example.com/outer.json"),
+            resolveRefAt(schema, "/properties/field")
+        )
     }
 
     @Test
@@ -122,8 +117,7 @@ class IndexedSchemaDocumentsTest {
                 '$ref': '#/$defs/first'
                 title: second
         """.trimIndent()
-        assertEquals("second" to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved("second", "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -140,8 +134,7 @@ class IndexedSchemaDocumentsTest {
                 '$ref': '#/$defs/missing'
                 title: first
         """.trimIndent()
-        assertEquals("first" to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved("first", "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -158,8 +151,7 @@ class IndexedSchemaDocumentsTest {
                 '$ref': '#/$defs/a~2b'
                 title: first
         """.trimIndent()
-        assertEquals("first" to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved("first", "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -191,12 +183,12 @@ class IndexedSchemaDocumentsTest {
               café:
                 title: café
         """.trimIndent()
-        assertEquals("café" to "", resolveField(schema))
+        assertEquals(Resolved("café", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
-    fun doesNotIndexAValueAgainThroughARefByAnIndexWithALeadingZero() {
-        // indexing `x` again through the `$ref` would resolve its `$id` against the root instead of `second/`
+    fun doesNotResolveAPointerThroughAnArrayIndexWithALeadingZero() {
+        // `01` is not an RFC 6901 array index, so the `$ref` names nothing and `x` is read only under `second/`
         val schema = $$"""
             '$id': 'http://example.com/root.json'
             allOf:
@@ -209,6 +201,7 @@ class IndexedSchemaDocumentsTest {
                   x:
                     '$id': 'x.json'
         """.trimIndent()
+        assertEquals(RefResolution.NotFound, resolveRef(schema, "#/items/01/properties/x"))
         assertIs<RefResolution.Found>(resolveRef(schema, "http://example.com/second/x.json"))
         assertEquals(RefResolution.NotFound, resolveRef(schema, "http://example.com/x.json"))
     }
@@ -231,7 +224,7 @@ class IndexedSchemaDocumentsTest {
                   target:
                     title: 'other target'
         """.trimIndent()
-        assertEquals("other target" to "other.json", resolveField(schema))
+        assertEquals(Resolved("other target", "other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -252,7 +245,7 @@ class IndexedSchemaDocumentsTest {
                     '$id': '#anchored'
                     title: anchored
         """.trimIndent()
-        assertEquals("anchored" to "http://example.com/other.json", resolveField(schema))
+        assertEquals(Resolved("anchored", "http://example.com/other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -270,8 +263,7 @@ class IndexedSchemaDocumentsTest {
                 '$id': target
                 title: target
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -288,8 +280,7 @@ class IndexedSchemaDocumentsTest {
                 '$id': 'a:b'
                 title: target
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -306,8 +297,7 @@ class IndexedSchemaDocumentsTest {
                 '$id': 'http://example.com/target.json'
                 title: target
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -326,8 +316,7 @@ class IndexedSchemaDocumentsTest {
               other:
                 title: other
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -350,16 +339,15 @@ class IndexedSchemaDocumentsTest {
               other:
                 title: other
         """.trimIndent()
-        assertEquals("target" to "", resolveField(schema))
+        assertEquals(Resolved("target", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
     fun resolvesAnIdSharedByReferencedValuesToTheDeepestOne() {
-        // `shallow` is referenced after `deep`, through `hook`
         val schema = $$"""
             allOf:
               - '$ref': '#/extension/deep/a/b'
-              - '$ref': '#/extension/hook'
+              - '$ref': '#/extension/shallow'
                 .
             properties:
               field:
@@ -367,9 +355,6 @@ class IndexedSchemaDocumentsTest {
                 .
               .
             extension:
-              hook:
-                '$ref': '#/extension/shallow'
-                .
               shallow:
                 '$id': 'http://x.test/shared.json'
                 title: shallow
@@ -380,7 +365,7 @@ class IndexedSchemaDocumentsTest {
                     '$id': 'http://x.test/shared.json'
                     title: deep
         """.trimIndent()
-        assertEquals("deep" to "", resolveField(schema))
+        assertEquals(Resolved("deep", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -404,33 +389,31 @@ class IndexedSchemaDocumentsTest {
                 '$id': 'http://x.test/shared.json'
                 title: 'shallow later'
         """.trimIndent()
-        assertEquals("deep" to "", resolveField(schema))
+        assertEquals(Resolved("deep", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
     fun resolvesAnIdSharedByEquallyDeepValuesToTheLastOne() {
         // whichever is referenced first, `second` comes after `first` in the document
-        for (refs in listOf(listOf("first", "second"), listOf("second", "first"))) {
-            val schema = $$"""
-                allOf:
-                  - '$ref': '#/extension/$${refs[0]}'
-                  - '$ref': '#/extension/$${refs[1]}'
-                    .
-                properties:
-                  field:
-                    '$ref': 'http://x.test/shared.json'
-                    .
-                  .
-                extension:
-                  first:
-                    '$id': 'http://x.test/shared.json'
-                    title: first
-                    .
-                  second:
-                    '$id': 'http://x.test/shared.json'
-                    title: second
-            """.trimIndent()
-            assertEquals("second" to "", resolveField(schema), "refs in order $refs")
+        val propertiesAndExtension = $$"""
+            properties:
+              field:
+                '$ref': 'http://x.test/shared.json'
+                .
+              .
+            extension:
+              first:
+                '$id': 'http://x.test/shared.json'
+                title: first
+                .
+              second:
+                '$id': 'http://x.test/shared.json'
+                title: second
+        """.trimIndent()
+        val refs = listOf("#/extension/first", "#/extension/second")
+        for (order in listOf(refs, refs.reversed())) {
+            val schema = allOfRefs(order) + propertiesAndExtension
+            assertEquals(Resolved("second", ""), resolveRefAt(schema, "/properties/field"), "refs in order $order")
         }
     }
 
@@ -443,12 +426,11 @@ class IndexedSchemaDocumentsTest {
             """.trimIndent()
             SchemaDocument(value(source), UriReference.parse("http://x.test/$name.json"))
         }
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value("{}")), documents)
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(value("{}")), documents)
 
-        val resolution = indexedDocuments.resolveRef("http://x.test/shared.json", indexedDocuments.rootBaseUri)
+        val resolution = schemaDocumentIndex.resolveRef("http://x.test/shared.json", schemaDocumentIndex.rootBaseUri)
 
-        val shared = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("second" to "http://x.test/second.json", titleAndBaseUri(shared))
+        assertEquals(Resolved("second", "http://x.test/second.json"), resolution.found())
     }
 
     @Test
@@ -461,15 +443,14 @@ class IndexedSchemaDocumentsTest {
                     '$id': 'file:///other.json'
                     title: embedded
         """.trimIndent())
-        val indexedDocuments = IndexedSchemaDocuments(
+        val schemaDocumentIndex = SchemaDocumentIndex(
             SchemaDocument(root, UriReference.parse("file:///root.json")),
             listOf(SchemaDocument(value("title: supplied"), UriReference.parse("file:///other.json")))
         )
 
-        val resolution = indexedDocuments.resolveRef("file:///other.json", indexedDocuments.rootBaseUri)
+        val resolution = schemaDocumentIndex.resolveRef("file:///other.json", schemaDocumentIndex.rootBaseUri)
 
-        val other = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("supplied" to "file:///other.json", titleAndBaseUri(other))
+        assertEquals(Resolved("supplied", "file:///other.json"), resolution.found())
     }
 
     @Test
@@ -478,25 +459,20 @@ class IndexedSchemaDocumentsTest {
             '$id': 'file:///root.json'
             title: other
         """.trimIndent())
-        val indexedDocuments = IndexedSchemaDocuments(
+        val schemaDocumentIndex = SchemaDocumentIndex(
             SchemaDocument(value("title: root"), UriReference.parse("file:///root.json")),
             listOf(SchemaDocument(other, UriReference.parse("file:///other.json")))
         )
 
-        val resolution = indexedDocuments.resolveRef("file:///root.json", indexedDocuments.rootBaseUri)
+        val resolution = schemaDocumentIndex.resolveRef("file:///root.json", schemaDocumentIndex.rootBaseUri)
 
-        val root = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("root" to "file:///root.json", titleAndBaseUri(root))
+        assertEquals(Resolved("root", "file:///root.json"), resolution.found())
     }
 
     @Test
     fun resolvesTheMetaSchemaUriToTheBuiltInOne() {
-        val schema = $$"""
-            properties:
-              field:
-                '$ref': 'http://json-schema.org/draft-07/schema#'
-        """.trimIndent()
-        assertSame(KsonDraft7MetaSchema.schemaValue, resolve(schema).resolvedValue)
+        val resolution = resolveRef("{}", "http://json-schema.org/draft-07/schema#")
+        assertSame(KsonDraft7MetaSchema.schemaValue, assertIs<RefResolution.Found>(resolution).target.resolvedValue)
     }
 
     @Test
@@ -508,27 +484,26 @@ class IndexedSchemaDocumentsTest {
               mine:
                 title: mine
         """.trimIndent())
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
-        val baseUri = indexedDocuments.rootSubschemaBaseUri
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
+        val baseUri = UriReference.parse("http://json-schema.org/draft-07/schema")
 
-        val mine = assertIs<RefResolution.Found>(indexedDocuments.resolveRef("#/definitions/mine", baseUri)).target
-        val self = assertIs<RefResolution.Found>(indexedDocuments.resolveRef("#", baseUri)).target
+        val mine = schemaDocumentIndex.resolveRef("#/definitions/mine", baseUri)
+        val self = schemaDocumentIndex.resolveRef("#", baseUri)
 
-        assertEquals("mine" to "http://json-schema.org/draft-07/schema", titleAndBaseUri(mine))
-        assertEquals("root" to "", titleAndBaseUri(self))
+        assertEquals(Resolved("mine", "http://json-schema.org/draft-07/schema"), mine.found())
+        assertEquals(Resolved("root", ""), self.found())
     }
 
     @Test
     fun resolvesTheMetaSchemaUriToADocumentSuppliedUnderIt() {
-        val indexedDocuments = IndexedSchemaDocuments(
+        val schemaDocumentIndex = SchemaDocumentIndex(
             SchemaDocument(value("{}")),
             listOf(SchemaDocument(value("title: custom"), UriReference.parse(KsonDraft7MetaSchema.ID)))
         )
 
-        val resolution = indexedDocuments.resolveRef(KsonDraft7MetaSchema.ID, indexedDocuments.rootBaseUri)
+        val resolution = schemaDocumentIndex.resolveRef(KsonDraft7MetaSchema.ID, schemaDocumentIndex.rootBaseUri)
 
-        val metaSchema = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("custom" to KsonDraft7MetaSchema.ID, titleAndBaseUri(metaSchema))
+        assertEquals(Resolved("custom", KsonDraft7MetaSchema.ID), resolution.found())
     }
 
     @Test
@@ -539,76 +514,66 @@ class IndexedSchemaDocumentsTest {
               custom:
                 title: custom
         """.trimIndent())
-        val indexedDocuments = IndexedSchemaDocuments(
+        val schemaDocumentIndex = SchemaDocumentIndex(
             SchemaDocument(value("{}")),
             listOf(SchemaDocument(vendored, UriReference.parse("file:///vendored.json")))
         )
 
-        val resolution = indexedDocuments.resolveRef(
+        val resolution = schemaDocumentIndex.resolveRef(
             "http://json-schema.org/draft-07/schema#/definitions/custom",
-            indexedDocuments.rootBaseUri
+            schemaDocumentIndex.rootBaseUri
         )
 
-        val custom = assertIs<RefResolution.Found>(resolution).target
-        assertEquals("custom" to "http://json-schema.org/draft-07/schema", titleAndBaseUri(custom))
+        assertEquals(Resolved("custom", "http://json-schema.org/draft-07/schema"), resolution.found())
     }
 
     @Test
-    fun indexesAPointerTargetWithinTheDeepestSchemaSharingAnId() {
-        // `s1` is read before the deeper `s2`, whichever key comes first
-        val definitions = $$"""
+    fun resolvesAPointerWithinTheDeepestSchemaSharingAnId() {
+        // `allOf` comes after `definitions`, so its `$ref` is followed between reading `shallow` and reading `deep`
+        val schema = $$"""
             definitions: {
-              s1: { '$id': 'http://x.test/shared.json' }
-              a: {
+              shallow: { '$id': 'http://x.test/shared.json' }
+              wrapper: {
                 definitions: {
-                  s2: { '$id': 'http://x.test/shared.json', extension: { t: { '$ref': 'dep.json' } } }
+                  deep: { '$id': 'http://x.test/shared.json', extension: { target: { '$ref': 'probe.json' } } }
                 }
               }
             }
+            allOf: [{ '$ref': 'http://x.test/shared.json#/extension/target' }]
         """.trimIndent()
-        val allOf = $$"""allOf: [{ '$ref': 'http://x.test/shared.json#/extension/t' }]"""
-        for (keys in listOf(listOf(definitions, allOf), listOf(allOf, definitions))) {
-            val root = value(keys.joinToString("\n"))
-            val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, UriReference.parse("file:///root.json")))
-
-            assertEquals(
-                listOf(UriReference.parse("http://x.test/dep.json")),
-                indexedDocuments.missingDocumentUris,
-                "keys in order ${root.propertyLookup.keys}"
-            )
-        }
+        val root = SchemaDocument(value(schema), UriReference.parse("file:///root.json"))
+        // probe.json is missing only if `target` was read as a schema
+        assertEquals(
+            listOf(UriReference.parse("http://x.test/probe.json")),
+            SchemaDocumentIndex(root).missingDocumentUris
+        )
     }
 
     @Test
-    fun indexesAPointerTargetWithinTheSchemaASharedIdFallsBackTo() {
-        // `a` is read under root.json before `hook` makes `e` a schema, so s.json identifies `a`, deeper than `b`,
-        // until `a` is read again under `e`'s `$id` and the pointer into s.json finds `t` in `b`
-        val allOf = $$"""
-            allOf: [
-              { '$ref': '#/extension/e/a' },
-              { '$ref': 'file:///s.json#/extension/t' },
-              { '$ref': '#/extension/hook' }
-            ]
-        """.trimIndent()
-        val definitions = $$"""
+    fun resolvesAPointerWithinTheOnlySchemaWithTheRefsUri() {
+        val definitionsAndExtension = $$"""
             definitions: {
-              b: { '$id': 'file:///s.json', extension: { t: { '$ref': 'dep.json' } } }
+              real: { '$id': 'file:///real.json', extension: { target: { '$ref': 'probe.json' } } }
             }
-        """.trimIndent()
-        val extension = $$"""
             extension: {
-              hook: { '$ref': '#/extension/e' }
-              e: { '$id': 'http://e.test/', a: { '$id': 's.json' } }
+              makesOuterASchema: { '$ref': '#/extension/outer' }
+              outer: { '$id': 'http://outer.test/', lookalike: { '$id': 'real.json' } }
             }
         """.trimIndent()
-        for (keys in listOf(listOf(allOf, definitions, extension), listOf(definitions, allOf, extension))) {
-            val root = value(keys.joinToString("\n"))
-            val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, UriReference.parse("file:///root.json")))
-
+        // `allOf` comes before `definitions`, so the `$ref` into real.json is followed before `real` is read
+        val refs = listOf(
+            "#/extension/outer/lookalike",
+            "file:///real.json#/extension/target",
+            "#/extension/makesOuterASchema"
+        )
+        for (order in listOf(refs, refs.reversed())) {
+            val schema = allOfRefs(order) + definitionsAndExtension
+            val root = SchemaDocument(value(schema), UriReference.parse("file:///root.json"))
+            // probe.json is missing only if `target` was read as a schema
             assertEquals(
-                listOf(UriReference.parse("file:///dep.json")),
-                indexedDocuments.missingDocumentUris,
-                "keys in order ${root.propertyLookup.keys}"
+                listOf(UriReference.parse("file:///probe.json")),
+                SchemaDocumentIndex(root).missingDocumentUris,
+                "refs in order $order"
             )
         }
     }
@@ -634,8 +599,7 @@ class IndexedSchemaDocumentsTest {
               other:
                 title: other
         """.trimIndent()
-        assertEquals(null to "", resolveField(schema))
-        assertTrue(endsAtUnresolvedRef(schema))
+        assertEquals(Resolved(null, "", endsAtUnresolvedRef = true), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -655,7 +619,7 @@ class IndexedSchemaDocumentsTest {
                     '$id': 'nested.json'
                     title: nested
         """.trimIndent()
-        assertEquals("nested" to "http://example.com/holder/", resolveField(schema))
+        assertEquals(Resolved("nested", "http://example.com/holder/"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -679,7 +643,7 @@ class IndexedSchemaDocumentsTest {
             definitions:
               other: {}
         """.trimIndent()
-        assertEquals("target" to "http://example.com/root.json", resolveField(schema))
+        assertEquals(Resolved("target", "http://example.com/root.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -699,7 +663,7 @@ class IndexedSchemaDocumentsTest {
                   inner:
                     title: inner
         """.trimIndent()
-        assertEquals("inner" to "http://example.com/root.json", resolveField(schema))
+        assertEquals(Resolved("inner", "http://example.com/root.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -718,49 +682,46 @@ class IndexedSchemaDocumentsTest {
                 x:
                   title: x
         """.trimIndent()
-        assertEquals("x" to "http://example.com/root.json", resolveField(schema))
+        assertEquals(Resolved("x", "http://example.com/root.json"), resolveRefAt(schema, "/properties/field"))
         assertEquals(RefResolution.NotFound, resolveRef(schema, "http://example.com/deep.json"))
     }
 
     @Test
-    fun readsValuesUnderTheIdOfAnEnclosingSchemaFoundAfterThem() {
-        // only `hook` makes `outer` a schema, so `inner` and `link` may be read before `outer`'s `$id` applies
-        val deepRefs = listOf("#/extension/outer/inner", "#/extension/outer/link")
-        for (refs in listOf(deepRefs + "#/extension/hook", listOf("#/extension/hook") + deepRefs)) {
-            val schema = $$"""
-                allOf:
-                  - '$ref': '$${refs[0]}'
-                  - '$ref': '$${refs[1]}'
-                  - '$ref': '$${refs[2]}'
-                    .
-                properties:
-                  field:
-                    '$ref': 'http://example.com/outer/target.json'
+    fun resolvesIdsAndRefsAtAnyDepthInsideAReferencedSchemaUnderItsId() {
+        val extension = $$"""
+            extension:
+              makesOuterASchema:
+                '$ref': '#/extension/outer'
+                .
+              outer:
+                '$id': 'http://x.test/outer/'
+                middle:
+                  inner:
+                    '$id': 'inner.json'
+                    title: inner
                     .
                   .
+                link:
+                  '$ref': '#/extension/target'
+                  .
                 extension:
-                  hook:
-                    '$ref': '#/extension/outer'
-                    .
-                  outer:
-                    '$id': 'http://example.com/outer/'
-                    inner:
-                      '$id': 'inner.json'
-                      title: inner
-                      .
-                    link:
-                      '$ref': '#/extension/target'
-                      .
-                    extension:
-                      target:
-                        '$id': 'target.json'
-                        title: target
-            """.trimIndent()
-            val order = "refs in order $refs"
-            assertEquals("target" to "http://example.com/outer/", resolveField(schema), order)
-            val inner = assertIs<RefResolution.Found>(resolveRef(schema, "http://example.com/outer/inner.json"), order)
-            assertEquals("inner" to "http://example.com/outer/", titleAndBaseUri(inner.target), order)
-            assertEquals(RefResolution.NotFound, resolveRef(schema, "inner.json"), order)
+                  target:
+                    '$id': 'target.json'
+                    title: target
+        """.trimIndent()
+        // `outer` becomes a schema after `inner` and `link` are read in the first order, and before in the second
+        val refs = listOf(
+            "#/extension/outer/middle/inner",
+            "#/extension/outer/link",
+            "#/extension/makesOuterASchema"
+        )
+        for (order in listOf(refs, refs.reversed())) {
+            val schema = allOfRefs(order) + extension
+            val inner = resolveRef(schema, "http://x.test/outer/inner.json").found()
+            assertEquals(Resolved("inner", "http://x.test/outer/"), inner, "refs in order $order")
+            assertEquals(RefResolution.NotFound, resolveRef(schema, "inner.json"), "refs in order $order")
+            val target = resolveRef(schema, "http://x.test/outer/target.json").found()
+            assertEquals(Resolved("target", "http://x.test/outer/"), target, "refs in order $order")
         }
     }
 
@@ -782,7 +743,7 @@ class IndexedSchemaDocumentsTest {
                   a:
                     title: a
         """.trimIndent()
-        assertEquals("a" to "http://example.com/sub/other.json", resolveField(schema))
+        assertEquals(Resolved("a", "http://example.com/sub/other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -800,7 +761,7 @@ class IndexedSchemaDocumentsTest {
                   a:
                     title: a
         """.trimIndent()
-        assertEquals("a" to "sub/other.json", resolveField(schema))
+        assertEquals(Resolved("a", "sub/other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -818,7 +779,7 @@ class IndexedSchemaDocumentsTest {
                 '$id': 'other.json'
                 title: other
         """.trimIndent()
-        assertEquals("other" to "sub/root.json", resolveField(schema))
+        assertEquals(Resolved("other", "sub/root.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -831,7 +792,7 @@ class IndexedSchemaDocumentsTest {
               target:
                 title: target
         """.trimIndent()
-        assertEquals("target" to "", resolveRoot(schema))
+        assertEquals(Resolved("target", ""), resolveRefAt(schema, ""))
     }
 
     @Test
@@ -848,7 +809,7 @@ class IndexedSchemaDocumentsTest {
                 '$id': 'other.json#'
                 title: other
         """.trimIndent()
-        assertEquals("other" to "", resolveField(schema))
+        assertEquals(Resolved("other", ""), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -866,7 +827,7 @@ class IndexedSchemaDocumentsTest {
                   target:
                     title: target
         """.trimIndent()
-        assertEquals("target" to "other.json", resolveField(schema))
+        assertEquals(Resolved("target", "other.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -885,7 +846,10 @@ class IndexedSchemaDocumentsTest {
                   target:
                     title: target
         """.trimIndent()
-        assertEquals("target" to "http://example.com/shared/defs.json", resolveField(schema))
+        assertEquals(
+            Resolved("target", "http://example.com/shared/defs.json"),
+            resolveRefAt(schema, "/properties/field")
+        )
     }
 
     @Test
@@ -903,7 +867,7 @@ class IndexedSchemaDocumentsTest {
                 '$id': 'http://other.example/target.json'
                 title: target
         """.trimIndent()
-        assertEquals("target", resolveField(schema).first)
+        assertEquals(Resolved("target", "http://example.com/root.json"), resolveRefAt(schema, "/properties/field"))
     }
 
     @Test
@@ -924,6 +888,9 @@ class IndexedSchemaDocumentsTest {
                     '$id': 'urn:example:target'
                     title: target
         """.trimIndent()
-        assertEquals("target", resolveField(schema).first)
+        assertEquals(
+            Resolved("target", "http://example.com/nested/nested.json"),
+            resolveRefAt(schema, "/properties/field")
+        )
     }
 }

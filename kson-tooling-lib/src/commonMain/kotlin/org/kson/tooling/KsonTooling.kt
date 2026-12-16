@@ -12,7 +12,7 @@ import org.kson.tooling.navigation.extractSchemaInfo
 import org.kson.ast.AstNode
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
-import org.kson.schema.IndexedSchemaDocuments
+import org.kson.schema.SchemaDocumentIndex
 import org.kson.schema.RefResolution
 import org.kson.schema.ResolvedRef
 import org.kson.schema.SchemaDocument
@@ -61,7 +61,7 @@ object KsonTooling {
     ): String? {
         val parsedSchema = schema.partialKsonValue ?: return null
         val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return null
-        val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
+        val validSchemas = resolveSchemas(SchemaDocumentIndex(SchemaDocument(parsedSchema)), document, documentPointer)
 
         val schemaInfos = validSchemas.mapNotNull { ref ->
             ref.resolvedValue.extractSchemaInfo()
@@ -94,7 +94,7 @@ object KsonTooling {
     ): List<Range> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return emptyList()
-        val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
+        val validSchemas = resolveSchemas(SchemaDocumentIndex(SchemaDocument(parsedSchema)), document, documentPointer)
 
         val definitions = validSchemas.filterNot { it.resolvedValue is KsonBoolean }.ifEmpty { validSchemas }
         return definitions.map {
@@ -137,12 +137,13 @@ object KsonTooling {
         val refString = (nodeAtPosition.toKsonValueOrNull() as? KsonString)?.value ?: return emptyList()
 
         // Resolve the reference and return its location
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(parsedSchema))
         // a draft 7 `$ref` ignores the `$id` beside it, so it resolves against the base URI its holder is read under
         val pathToHolder = AstNodeWalker.nodesAlong(schemaAst, documentPointer).dropLast(1)
             .map { it.toKsonValueOrNull() ?: return emptyList() }
-        val baseUri = ResolvedRef(parsedSchema, indexedDocuments.rootBaseUri).descend(pathToHolder).resolvedValueBaseUri
-        val resolvedRef = (indexedDocuments.resolveRef(refString, baseUri) as? RefResolution.Found)
+        val baseUri = ResolvedRef(parsedSchema, schemaDocumentIndex.rootBaseUri)
+            .descend(pathToHolder).resolvedValueBaseUri
+        val resolvedRef = (schemaDocumentIndex.resolveRef(refString, baseUri) as? RefResolution.Found)
             ?.target ?: return emptyList()
 
         return listOf(
@@ -176,8 +177,9 @@ object KsonTooling {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val caret = Coordinates(line, column)
         val caretPath = KsonValuePathBuilder(document, caret).buildCaretPath(includePropertyKeys = false) ?: return emptyList()
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
-        val validSchemas = resolveSchemas(indexedDocuments, document, caretPath.pointer, caretPath.placeholderLocation)
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(parsedSchema))
+        val validSchemas =
+            resolveSchemas(schemaDocumentIndex, document, caretPath.pointer, caretPath.placeholderLocation)
 
         val completions = SchemaInformation.getCompletions(caretPath.pointer, validSchemas, document.rootAstNode)
 
@@ -190,7 +192,7 @@ object KsonTooling {
         } else {
             completions
         }
-        return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, indexedDocuments)
+        return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, schemaDocumentIndex)
     }
 
     /**
@@ -339,12 +341,12 @@ object KsonTooling {
      * null so the committed leaf narrows.
      */
     private fun resolveSchemas(
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         document: ToolingDocument,
         documentPointer: TreePointer<AstNode>,
         placeholderLocation: Location? = null
     ): List<NavigatedSchema> {
-        return SchemaNavigator(indexedDocuments, placeholderLocation)
+        return SchemaNavigator(schemaDocumentIndex, placeholderLocation)
             .navigate(documentPointer, document.rootAstNode)
     }
 }

@@ -1,6 +1,6 @@
 package org.kson
 
-import org.kson.schema.IndexedSchemaDocuments
+import org.kson.schema.SchemaDocumentIndex
 import org.kson.schema.SchemaDocument
 import org.kson.tooling.KsonTooling
 import org.kson.tooling.navigation.Branch
@@ -27,7 +27,7 @@ class SchemaBranchTrailTest {
         carryDeadEnds: Boolean = false,
         narrow: Boolean = true
     ): List<NavigatedSchema> =
-        SchemaNavigator(IndexedSchemaDocuments(SchemaDocument(schemaValue)), carryDeadEnds = carryDeadEnds, narrow = narrow)
+        SchemaNavigator(SchemaDocumentIndex(SchemaDocument(schemaValue)), carryDeadEnds = carryDeadEnds, narrow = narrow)
             .navigate(TreePointer(JsonPointer.fromTokens(path)), document?.let { KsonTooling.parse(it).rootAstNode })
 
     private fun trails(
