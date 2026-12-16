@@ -62,6 +62,7 @@ export interface KsonLspBridgeOptions {
 export interface ServerCapabilities {
     semanticTokensProvider?: { legend: LspSemanticTokensLegend };
     completionProvider?: { triggerCharacters?: string[] };
+    documentOnTypeFormattingProvider?: { firstTriggerCharacter: string; moreTriggerCharacter?: string[] };
     executeCommandProvider?: { commands: string[] };
     [key: string]: unknown;
 }
@@ -290,6 +291,10 @@ export class KsonLspBridge {
         if (capabilities.semanticTokensProvider) {
             this.registerSemanticTokensProvider(languageId, capabilities.semanticTokensProvider.legend);
         }
+
+        if (capabilities.documentOnTypeFormattingProvider) {
+            this.registerOnTypeFormattingProvider(languageId, capabilities.documentOnTypeFormattingProvider);
+        }
     }
 
     private registerLspCommands(
@@ -431,6 +436,32 @@ export class KsonLspBridge {
                         'textDocument/formatting',
                         {
                             textDocument: { uri: model.uri.toString() },
+                            options: {
+                                tabSize: options.tabSize,
+                                insertSpaces: options.insertSpaces,
+                            },
+                        },
+                    );
+                    return toMonacoTextEdits(result);
+                },
+            }),
+        );
+    }
+
+    private registerOnTypeFormattingProvider(
+        languageId: string,
+        config: { firstTriggerCharacter: string; moreTriggerCharacter?: string[] },
+    ): void {
+        this.disposables.push(
+            monaco.languages.registerOnTypeFormattingEditProvider(languageId, {
+                autoFormatTriggerCharacters: [config.firstTriggerCharacter, ...(config.moreTriggerCharacter ?? [])],
+                provideOnTypeFormattingEdits: async (model, position, ch, options) => {
+                    const result = await this.connection.sendRequest<LspTextEdit[] | null>(
+                        'textDocument/onTypeFormatting',
+                        {
+                            textDocument: { uri: model.uri.toString() },
+                            position: toLspPosition(position),
+                            ch,
                             options: {
                                 tabSize: options.tabSize,
                                 insertSpaces: options.insertSpaces,

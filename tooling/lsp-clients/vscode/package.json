@@ -80,6 +80,11 @@
         "path": "./dist/extension/snippets/kson.code-snippets"
       }
     ],
+    "configurationDefaults": {
+      "[kson]": {
+        "editor.formatOnType": true
+      }
+    },
     "configuration": {
       "title": "KSON",
       "properties": {

@@ -5,6 +5,7 @@ import {
     TextEdit,
     SemanticTokensParams,
     DocumentFormattingParams,
+    DocumentOnTypeFormattingParams,
     Diagnostic,
     DocumentDiagnosticParams,
     DocumentDiagnosticReport,
@@ -145,6 +146,7 @@ export class KsonTextDocumentService {
          * Bind the {@link Connection} to specific methods that handle the requests.
          */
         this.connection.onDocumentFormatting(this.onDocumentFormatting.bind(this));
+        this.connection.onDocumentOnTypeFormatting(this.onDocumentOnTypeFormatting.bind(this));
         this.connection.languages.semanticTokens.on(this.onSemanticTokensFull.bind(this));
         if (this.clientPullsDiagnostics) {
             this.connection.languages.diagnostics.on(this.onDiagnostic.bind(this));
@@ -212,6 +214,19 @@ export class KsonTextDocumentService {
             return this.formattingService.formatDocument(document, formatOptions);
         } catch (error) {
             this.connection.console.error(`Error formatting document: ${error}`);
+            return [];
+        }
+    }
+
+    private async onDocumentOnTypeFormatting(params: DocumentOnTypeFormattingParams): Promise<TextEdit[]> {
+        try {
+            const document = this.documentManager.get(params.textDocument.uri);
+            if (!document) {
+                return [];
+            }
+            return this.formattingService.indentLine(document, params.position.line, params.options);
+        } catch (error) {
+            this.connection.console.error(`Error indenting line: ${error}`);
             return [];
         }
     }

@@ -166,6 +166,7 @@ useKsonLsp(editor, { lspOptions: {...} });
                                 minimap: { enabled: false },
                                 automaticLayout: true,
                                 'semanticHighlighting.enabled': true,
+                                formatOnType: true,
                             }}
                             onMount={setKson1}
                         />
@@ -183,6 +184,7 @@ useKsonLsp(editor, { lspOptions: {...} });
                                 minimap: { enabled: false },
                                 automaticLayout: true,
                                 'semanticHighlighting.enabled': true,
+                                formatOnType: true,
                             }}
                             onMount={setKson2}
                         />

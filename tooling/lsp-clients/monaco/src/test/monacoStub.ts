@@ -27,6 +27,10 @@ export const Uri = {
 const registeredCommands = new Map<string, (...args: unknown[]) => unknown>();
 const modelsByUri = new Map<string, unknown>();
 const completionProviders = new Map<string, { provideCompletionItems: (...args: unknown[]) => unknown }>();
+const onTypeFormattingProviders = new Map<string, {
+    autoFormatTriggerCharacters: string[];
+    provideOnTypeFormattingEdits: (...args: unknown[]) => unknown;
+}>();
 
 export const editor = {
     registerCommand: (id: string, handler: (...args: unknown[]) => unknown) => {
@@ -59,11 +63,20 @@ export const languages = {
     },
     /** Test-only: retrieve a provider registered via registerCompletionItemProvider. */
     __getCompletionProvider: (languageId: string) => completionProviders.get(languageId),
+    registerDocumentFormattingEditProvider: () => ({ dispose: () => {} }),
+    registerOnTypeFormattingEditProvider: (
+        languageId: string,
+        provider: { autoFormatTriggerCharacters: string[]; provideOnTypeFormattingEdits: (...args: unknown[]) => unknown },
+    ) => {
+        onTypeFormattingProviders.set(languageId, provider);
+        return { dispose: () => onTypeFormattingProviders.delete(languageId) };
+    },
+    /** Test-only: retrieve a provider registered via registerOnTypeFormattingEditProvider. */
+    __getOnTypeFormattingProvider: (languageId: string) => onTypeFormattingProviders.get(languageId),
     registerHoverProvider: () => ({ dispose: () => {} }),
     registerDefinitionProvider: () => ({ dispose: () => {} }),
     registerDocumentSymbolProvider: () => ({ dispose: () => {} }),
     registerDocumentHighlightProvider: () => ({ dispose: () => {} }),
-    registerDocumentFormattingEditProvider: () => ({ dispose: () => {} }),
     registerCodeLensProvider: () => ({ dispose: () => {} }),
     CompletionItemKind: {
         Text: 0, Method: 1, Function: 2, Constructor: 3, Field: 4,
