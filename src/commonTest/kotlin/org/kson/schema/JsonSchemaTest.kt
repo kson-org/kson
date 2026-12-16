@@ -85,6 +85,28 @@ interface JsonSchemaTest {
     }
 
     /**
+     * Validates [ksonSource] against [schemaJson], a schema with errors of its own, and returns the messages from
+     * validating.  Parsing [schemaJson] must report errors of exactly the [expectedSchemaMessageTypes].
+     */
+    fun validateAgainstSchemaWithErrors(
+        ksonSource: String,
+        schemaJson: String,
+        expectedSchemaMessageTypes: List<MessageType>
+    ): List<LoggedMessage> {
+        val schemaParseResult = KsonCore.parseSchema(schemaJson)
+        assertEquals(
+            expectedSchemaMessageTypes,
+            schemaParseResult.messages.map { it.message.type },
+            "Parsing the schema should report these errors"
+        )
+        val jsonSchema = assertNotNull(schemaParseResult.jsonSchema, "Should produce a schema despite its errors")
+        return KsonCore.parseToAst(
+            ksonSource.trimIndent(),
+            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema)
+        ).messages
+    }
+
+    /**
      * Assertion helper for testing that [source] is successfully parsed by the schema parser
      * (produces non-null jsonSchema) with no error messages
      */
@@ -114,22 +136,22 @@ interface JsonSchemaTest {
         source: String,
         message: String?,
         externalSchemaSources: Map<String, String>
-    ): IndexedSchemaDocuments {
+    ): SchemaDocumentIndex {
         val parsedSource = KsonCore.parseToAst(source)
         val rootValue =
             assertNotNull(parsedSource.ksonValue, "Schema should parse, got: ${parsedSource.messages} $message")
         val root = SchemaDocument(rootValue)
         val documents = mutableListOf<SchemaDocument>()
-        var indexedDocuments = IndexedSchemaDocuments(root)
-        while (indexedDocuments.missingDocumentUris.isNotEmpty()) {
-            for (uri in indexedDocuments.missingDocumentUris) {
+        var schemaDocumentIndex = SchemaDocumentIndex(root)
+        while (schemaDocumentIndex.missingDocumentUris.isNotEmpty()) {
+            for (uri in schemaDocumentIndex.missingDocumentUris) {
                 val documentSource =
                     assertNotNull(externalSchemaSources[uri.toString()], "Missing schema fixture: $uri $message")
                 val documentValue = assertNotNull(KsonCore.parseToAst(documentSource).ksonValue, uri.toString())
                 documents.add(SchemaDocument(documentValue, uri))
             }
-            indexedDocuments = IndexedSchemaDocuments(root, documents)
+            schemaDocumentIndex = SchemaDocumentIndex(root, documents)
         }
-        return indexedDocuments
+        return schemaDocumentIndex
     }
 }

@@ -368,6 +368,28 @@ class SchemaParserTest : JsonSchemaTest {
     }
 
     @Test
+    fun testRefToAListItemResolvesOnlyByAnIndexWithoutSignOrLeadingZero() {
+        fun schema(index: String) = $$"""
+            items:
+              - type: string
+              - type: number
+                .
+            properties:
+              a:
+                '$ref': '#/items/$$index'
+        """.trimIndent()
+        assertKsonEnforcesSchema("a: 1", schema("1"), true)
+        for (index in listOf("01", "+1", "-0")) {
+            val ref = "#/items/$index"
+            assertEquals(
+                listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED.create(ref)),
+                KsonCore.parseSchema(schema(index)).messages.map { it.message },
+                ref
+            )
+        }
+    }
+
+    @Test
     fun testRefToRefWithMalformedPointerReportsError() {
         // `wrapper` is only parsed once validation follows the root `$ref` to it
         val schema = $$"""
@@ -624,6 +646,44 @@ class SchemaParserTest : JsonSchemaTest {
                   type: string
             """.trimIndent(),
             listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN)
+        )
+    }
+
+    @Test
+    fun testThenAndElseErrorsBesideABadIf() {
+        assertSchemaHasValidationErrors(
+            $$"""
+                if:
+                  '$ref': '#/missing'
+                  .
+                then:
+                  type: 7
+                  .
+                else:
+                  minimum: low
+            """.trimIndent(),
+            listOf(
+                MessageType.SCHEMA_REF_RESOLUTION_FAILED,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR,
+                MessageType.SCHEMA_NUMBER_REQUIRED
+            )
+        )
+    }
+
+    @Test
+    fun testThenAndElseErrorsWithoutAnIf() {
+        assertSchemaHasValidationErrors(
+            """
+                then:
+                  type: 7
+                  .
+                else:
+                  minimum: low
+            """.trimIndent(),
+            listOf(
+                MessageType.SCHEMA_TYPE_TYPE_ERROR,
+                MessageType.SCHEMA_NUMBER_REQUIRED
+            )
         )
     }
 

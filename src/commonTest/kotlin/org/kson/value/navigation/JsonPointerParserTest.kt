@@ -13,7 +13,7 @@ class JsonPointerParserTest {
     private fun assertParsesTo(source: String, expectedReferenceTokens: List<String>) {
         val result = JsonPointerParser(source).parse()
         assertTrue(result is PointerParser.ParseResult.Success)
-        val actualTokens = result.tokens.map { (it as PointerParser.Tokens.Literal).value }
+        val actualTokens = result.tokens.map { (it as PointerParser.Tokens.Literal).referenceToken.name }
         assertEquals(expectedReferenceTokens, actualTokens)
     }
 

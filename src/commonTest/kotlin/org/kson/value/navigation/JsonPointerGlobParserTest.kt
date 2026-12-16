@@ -4,12 +4,15 @@ import org.kson.value.navigation.json_pointer.GlobMatcher
 import org.kson.value.navigation.json_pointer.PointerParser
 import org.kson.value.navigation.json_pointer.PointerParser.Tokens
 import org.kson.value.navigation.json_pointer.JsonPointerGlobParser
+import org.kson.value.navigation.json_pointer.ReferenceToken
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class JsonPointerGlobParserTest {
+
+    private fun literal(name: String) = Tokens.Literal(ReferenceToken(name))
 
     // Basic literal token tests
     @Test
@@ -24,7 +27,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/foo").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(1, result.tokens.size)
-        assertEquals(Tokens.Literal("foo"), result.tokens[0])
+        assertEquals(literal("foo"), result.tokens[0])
     }
 
     @Test
@@ -32,9 +35,9 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/users/john/email").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(3, result.tokens.size)
-        assertEquals(Tokens.Literal("users"), result.tokens[0])
-        assertEquals(Tokens.Literal("john"), result.tokens[1])
-        assertEquals(Tokens.Literal("email"), result.tokens[2])
+        assertEquals(literal("users"), result.tokens[0])
+        assertEquals(literal("john"), result.tokens[1])
+        assertEquals(literal("email"), result.tokens[2])
     }
 
     // Wildcard token tests
@@ -43,9 +46,9 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/users/*/email").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(3, result.tokens.size)
-        assertEquals(Tokens.Literal("users"), result.tokens[0])
+        assertEquals(literal("users"), result.tokens[0])
         assertEquals(Tokens.Wildcard, result.tokens[1])
-        assertEquals(Tokens.Literal("email"), result.tokens[2])
+        assertEquals(literal("email"), result.tokens[2])
     }
 
     @Test
@@ -55,7 +58,7 @@ class JsonPointerGlobParserTest {
         assertEquals(3, result.tokens.size)
         assertEquals(Tokens.Wildcard, result.tokens[0])
         assertEquals(Tokens.Wildcard, result.tokens[1])
-        assertEquals(Tokens.Literal("value"), result.tokens[2])
+        assertEquals(literal("value"), result.tokens[2])
     }
 
     // Glob pattern token tests
@@ -64,9 +67,9 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/users/admin*/role").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(3, result.tokens.size)
-        assertEquals(Tokens.Literal("users"), result.tokens[0])
+        assertEquals(literal("users"), result.tokens[0])
         assertEquals(Tokens.GlobPattern("admin*"), result.tokens[1])
-        assertEquals(Tokens.Literal("role"), result.tokens[2])
+        assertEquals(literal("role"), result.tokens[2])
     }
 
     @Test
@@ -89,7 +92,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/files/file?.txt").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("files"), result.tokens[0])
+        assertEquals(literal("files"), result.tokens[0])
         assertEquals(Tokens.GlobPattern("file?.txt"), result.tokens[1])
     }
 
@@ -107,8 +110,8 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/config/\\*value").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("config"), result.tokens[0])
-        assertEquals(Tokens.Literal("*value"), result.tokens[1])
+        assertEquals(literal("config"), result.tokens[0])
+        assertEquals(literal("*value"), result.tokens[1])
     }
 
     @Test
@@ -116,7 +119,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/what/\\?").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("?"), result.tokens[1])
+        assertEquals(literal("?"), result.tokens[1])
     }
 
     @Test
@@ -124,7 +127,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/path/to\\\\from").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("to\\from"), result.tokens[1])
+        assertEquals(literal("to\\from"), result.tokens[1])
     }
 
     @Test
@@ -142,7 +145,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/\\*\\?\\*").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(1, result.tokens.size)
-        assertEquals(Tokens.Literal("*?*"), result.tokens[0])
+        assertEquals(literal("*?*"), result.tokens[0])
     }
 
     // RFC 6901 escape compatibility tests
@@ -151,7 +154,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/m~0n").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(1, result.tokens.size)
-        assertEquals(Tokens.Literal("m~n"), result.tokens[0])
+        assertEquals(literal("m~n"), result.tokens[0])
     }
 
     @Test
@@ -159,7 +162,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/a~1b").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(1, result.tokens.size)
-        assertEquals(Tokens.Literal("a/b"), result.tokens[0])
+        assertEquals(literal("a/b"), result.tokens[0])
     }
 
     @Test
@@ -167,8 +170,8 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/a~1b/c\\*d").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("a/b"), result.tokens[0])
-        assertEquals(Tokens.Literal("c*d"), result.tokens[1])
+        assertEquals(literal("a/b"), result.tokens[0])
+        assertEquals(literal("c*d"), result.tokens[1])
     }
 
     // Empty token tests
@@ -177,8 +180,8 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("//").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal(""), result.tokens[0])
-        assertEquals(Tokens.Literal(""), result.tokens[1])
+        assertEquals(literal(""), result.tokens[0])
+        assertEquals(literal(""), result.tokens[1])
     }
 
     // Error cases
@@ -218,11 +221,11 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/users/*/roles/*admin*/permissions").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(5, result.tokens.size)
-        assertEquals(Tokens.Literal("users"), result.tokens[0])
+        assertEquals(literal("users"), result.tokens[0])
         assertEquals(Tokens.Wildcard, result.tokens[1])
-        assertEquals(Tokens.Literal("roles"), result.tokens[2])
+        assertEquals(literal("roles"), result.tokens[2])
         assertEquals(Tokens.GlobPattern("*admin*"), result.tokens[3])
-        assertEquals(Tokens.Literal("permissions"), result.tokens[4])
+        assertEquals(literal("permissions"), result.tokens[4])
     }
 
     @Test
@@ -230,10 +233,10 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/config/\\*special/prefix*/normal").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(4, result.tokens.size)
-        assertEquals(Tokens.Literal("config"), result.tokens[0])
-        assertEquals(Tokens.Literal("*special"), result.tokens[1])
+        assertEquals(literal("config"), result.tokens[0])
+        assertEquals(literal("*special"), result.tokens[1])
         assertEquals(Tokens.GlobPattern("prefix*"), result.tokens[2])
-        assertEquals(Tokens.Literal("normal"), result.tokens[3])
+        assertEquals(literal("normal"), result.tokens[3])
     }
 
     @Test
@@ -241,9 +244,9 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/你好/*/世界").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(3, result.tokens.size)
-        assertEquals(Tokens.Literal("你好"), result.tokens[0])
+        assertEquals(literal("你好"), result.tokens[0])
         assertEquals(Tokens.Wildcard, result.tokens[1])
-        assertEquals(Tokens.Literal("世界"), result.tokens[2])
+        assertEquals(literal("世界"), result.tokens[2])
     }
 
     // RecursiveDescent token tests
@@ -252,9 +255,9 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/users/**/email").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(3, result.tokens.size)
-        assertEquals(Tokens.Literal("users"), result.tokens[0])
+        assertEquals(literal("users"), result.tokens[0])
         assertEquals(Tokens.RecursiveDescent, result.tokens[1])
-        assertEquals(Tokens.Literal("email"), result.tokens[2])
+        assertEquals(literal("email"), result.tokens[2])
     }
 
     @Test
@@ -263,7 +266,7 @@ class JsonPointerGlobParserTest {
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
         assertEquals(Tokens.RecursiveDescent, result.tokens[0])
-        assertEquals(Tokens.Literal("email"), result.tokens[1])
+        assertEquals(literal("email"), result.tokens[1])
     }
 
     @Test
@@ -271,7 +274,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/config/**").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("config"), result.tokens[0])
+        assertEquals(literal("config"), result.tokens[0])
         assertEquals(Tokens.RecursiveDescent, result.tokens[1])
     }
 
@@ -288,11 +291,11 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/a/**/b/**/c").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(5, result.tokens.size)
-        assertEquals(Tokens.Literal("a"), result.tokens[0])
+        assertEquals(literal("a"), result.tokens[0])
         assertEquals(Tokens.RecursiveDescent, result.tokens[1])
-        assertEquals(Tokens.Literal("b"), result.tokens[2])
+        assertEquals(literal("b"), result.tokens[2])
         assertEquals(Tokens.RecursiveDescent, result.tokens[3])
-        assertEquals(Tokens.Literal("c"), result.tokens[4])
+        assertEquals(literal("c"), result.tokens[4])
     }
 
     @Test
@@ -300,9 +303,9 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/data/**/items/*").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(4, result.tokens.size)
-        assertEquals(Tokens.Literal("data"), result.tokens[0])
+        assertEquals(literal("data"), result.tokens[0])
         assertEquals(Tokens.RecursiveDescent, result.tokens[1])
-        assertEquals(Tokens.Literal("items"), result.tokens[2])
+        assertEquals(literal("items"), result.tokens[2])
         assertEquals(Tokens.Wildcard, result.tokens[3])
     }
 
@@ -311,7 +314,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/users/**/*admin*").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(3, result.tokens.size)
-        assertEquals(Tokens.Literal("users"), result.tokens[0])
+        assertEquals(literal("users"), result.tokens[0])
         assertEquals(Tokens.RecursiveDescent, result.tokens[1])
         assertEquals(Tokens.GlobPattern("*admin*"), result.tokens[2])
     }
@@ -321,8 +324,8 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/path/\\*\\*").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("path"), result.tokens[0])
-        assertEquals(Tokens.Literal("**"), result.tokens[1])
+        assertEquals(literal("path"), result.tokens[0])
+        assertEquals(literal("**"), result.tokens[1])
     }
 
     @Test
@@ -330,7 +333,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/path/***").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("path"), result.tokens[0])
+        assertEquals(literal("path"), result.tokens[0])
         assertEquals(Tokens.GlobPattern("***"), result.tokens[1])
     }
 
@@ -339,7 +342,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/path/test**").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("path"), result.tokens[0])
+        assertEquals(literal("path"), result.tokens[0])
         assertEquals(Tokens.GlobPattern("test**"), result.tokens[1])
     }
 
@@ -348,7 +351,7 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/path/**test").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(2, result.tokens.size)
-        assertEquals(Tokens.Literal("path"), result.tokens[0])
+        assertEquals(literal("path"), result.tokens[0])
         assertEquals(Tokens.GlobPattern("**test"), result.tokens[1])
     }
 
@@ -357,12 +360,12 @@ class JsonPointerGlobParserTest {
         val result = JsonPointerGlobParser("/api/**/v1/*/admin*/endpoints").parse()
         assertTrue(result is PointerParser.ParseResult.Success)
         assertEquals(6, result.tokens.size)
-        assertEquals(Tokens.Literal("api"), result.tokens[0])
+        assertEquals(literal("api"), result.tokens[0])
         assertEquals(Tokens.RecursiveDescent, result.tokens[1])
-        assertEquals(Tokens.Literal("v1"), result.tokens[2])
+        assertEquals(literal("v1"), result.tokens[2])
         assertEquals(Tokens.Wildcard, result.tokens[3])
         assertEquals(Tokens.GlobPattern("admin*"), result.tokens[4])
-        assertEquals(Tokens.Literal("endpoints"), result.tokens[5])
+        assertEquals(literal("endpoints"), result.tokens[5])
     }
 
     // Integration tests: Parser + GlobMatcher

@@ -14,7 +14,7 @@ import kotlin.time.measureTimedValue
  *
  * TODO: This is not a reliable timing test.  It would probably benefit from being replaced by a benchmark test.
  */
-class IndexedSchemaDocumentsPerformanceTest {
+class SchemaDocumentIndexPerformanceTest {
     private val chainLength = 2000
     private val limit = 5.seconds
 
@@ -29,9 +29,9 @@ class IndexedSchemaDocumentsPerformanceTest {
         val root = assertNotNull(KsonCore.parseToAst(source).ksonValue)
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/root.json"))
 
-        val (indexedDocuments, elapsed) = measureTimedValue { IndexedSchemaDocuments(rootDocument) }
+        val (schemaDocumentIndex, elapsed) = measureTimedValue { SchemaDocumentIndex(rootDocument) }
 
-        assertEquals(listOf(UriReference.parse("file:///schemas/end.json")), indexedDocuments.missingDocumentUris)
+        assertEquals(listOf(UriReference.parse("file:///schemas/end.json")), schemaDocumentIndex.missingDocumentUris)
         assertTrue(
             elapsed < limit,
             $$"Indexing a chain of $$chainLength `$ref`s took $$elapsed, over the $$limit limit.  " +

@@ -3,7 +3,7 @@ package org.kson.tooling.navigation
 import org.kson.ast.AstNode
 import org.kson.ast.ObjectNode
 import org.kson.parser.Location
-import org.kson.schema.IndexedSchemaDocuments
+import org.kson.schema.SchemaDocumentIndex
 import org.kson.schema.ResolvedRef
 import org.kson.schema.SchemaProgress
 import org.kson.schema.withIdOf
@@ -12,6 +12,7 @@ import org.kson.value.KsonBoolean
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
+import org.kson.value.navigation.json_pointer.ReferenceToken
 import org.kson.value.toKsonValueOrNull
 import org.kson.walker.AstNodeWalker
 import org.kson.walker.TreePointer
@@ -83,7 +84,7 @@ internal val KsonValue.isFalseSchema: Boolean
  * the `then` or `else` its `if` rules out.  Without it, every branch is kept, as for an empty document.
  */
 internal class SchemaNavigator(
-    private val indexedDocuments: IndexedSchemaDocuments,
+    private val schemaDocumentIndex: SchemaDocumentIndex,
     private val incompleteRegion: Location? = null,
     private val carryDeadEnds: Boolean = false,
     private val narrow: Boolean = true
@@ -111,8 +112,8 @@ internal class SchemaNavigator(
      * ```kotlin
      * // Document path: ["users", "0", "name"]
      * // Schema navigation: properties/users → items → properties/name
-     * val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(schemaRoot))
-     * val schemaRefs = SchemaNavigator(indexedDocuments).navigate(TreePointer(JsonPointer.fromTokens(listOf("users", "0", "name"))))
+     * val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(schemaRoot))
+     * val schemaRefs = SchemaNavigator(schemaDocumentIndex).navigate(TreePointer(JsonPointer.fromTokens(listOf("users", "0", "name"))))
      * ```
      *
      * Narrowing treats the document as authoritative: a branch is dropped where the document
@@ -134,7 +135,7 @@ internal class SchemaNavigator(
         documentAst: AstNode? = null
     ): List<NavigatedSchema> {
         val rootRef = NavigatedSchema(
-            indexedDocuments.resolveRefIfPresent(indexedDocuments.root.value, indexedDocuments.rootBaseUri),
+            schemaDocumentIndex.resolveRefIfPresent(schemaDocumentIndex.root.value, schemaDocumentIndex.rootBaseUri),
             emptyList()
         )
 
@@ -158,11 +159,11 @@ internal class SchemaNavigator(
 
     /**
      * The list index [token] stands for, or null where it names a property.  In an object [container], a token names
-     * a property even when it is a number.  Anywhere else a number is an index, including where the document has no
-     * node to read the token in, as past what it holds.
+     * a property even when it is a number.  Anywhere else the token's [array index][ReferenceToken.arrayIndex]
+     * applies, including where the document has no node to read the token in, as past what it holds.
      */
-    private fun arrayIndex(token: String, container: AstNode?): Int? =
-        if (container is ObjectNode) null else token.toIntOrNull()
+    private fun arrayIndex(token: ReferenceToken, container: AstNode?): Int? =
+        if (container is ObjectNode) null else token.arrayIndex
 
     /**
      * Structural step by one pointer token.  Looks at properties / patternProperties /
@@ -173,7 +174,7 @@ internal class SchemaNavigator(
      * Applies `$id` on [ref] to the base URI before property lookup, and resolves `$ref`
      * on the stepped-into schema.
      */
-    private fun stepInto(ref: NavigatedSchema, token: String, arrayIndex: Int?): List<NavigatedSchema> {
+    private fun stepInto(ref: NavigatedSchema, token: ReferenceToken, arrayIndex: Int?): List<NavigatedSchema> {
         if (carryDeadEnds && (ref.resolvedValue.isFalseSchema || ref.endsAtUnresolvedRef)) return listOf(ref)
         val schemaObj = ref.resolvedValue as? KsonObject ?: return emptyList()
         val updatedBaseUri = ref.resolvedValueBaseUri.withIdOf(schemaObj)
@@ -186,7 +187,7 @@ internal class SchemaNavigator(
             }
         } else {
             val properties = schemaObj.propertyLookup["properties"] as? KsonObject
-            properties?.propertyMap?.get(token)?.let {
+            properties?.propertyMap?.get(token.name)?.let {
                 stepped.add(it.propValue)
             }
 
@@ -201,7 +202,7 @@ internal class SchemaNavigator(
         }
 
         return stepped.map {
-            NavigatedSchema(indexedDocuments.resolveRefIfPresent(it, updatedBaseUri), ref.branchTrail)
+            NavigatedSchema(schemaDocumentIndex.resolveRefIfPresent(it, updatedBaseUri), ref.branchTrail)
         }
     }
 
@@ -225,12 +226,12 @@ internal class SchemaNavigator(
      */
     private fun addPatternPropertyMatches(
         patternProperties: KsonObject?,
-        token: String,
+        token: ReferenceToken,
         stepped: MutableList<KsonValue>
     ) {
         patternProperties?.propertyMap?.forEach { (pattern, property) ->
             try {
-                if (Regex(pattern).containsMatchIn(token)) {
+                if (Regex(pattern).containsMatchIn(token.name)) {
                     stepped.add(property.propValue)
                 }
             } catch (_: Throwable) {
@@ -296,11 +297,11 @@ internal class SchemaNavigator(
         }
 
         (schemaObj.propertyLookup["allOf"] as? KsonList)?.elements?.forEach { branch ->
-            addBranch(indexedDocuments.resolveRefIfPresent(branch, baseUri), step = null)
+            addBranch(schemaDocumentIndex.resolveRefIfPresent(branch, baseUri), step = null)
         }
 
         conditionalBranches(schemaObj, baseUri, docVal, depth).forEach { (branch, step) ->
-            addBranch(indexedDocuments.resolveRefIfPresent(branch, baseUri), step)
+            addBranch(schemaDocumentIndex.resolveRefIfPresent(branch, baseUri), step)
         }
 
         if (addedBranches) {
@@ -324,7 +325,7 @@ internal class SchemaNavigator(
         docVal: KsonValue?,
         depth: Int
     ): List<Pair<ResolvedRef, BranchStep>> {
-        val branches = alternatives.elements.map { indexedDocuments.resolveRefIfPresent(it, baseUri) }
+        val branches = alternatives.elements.map { schemaDocumentIndex.resolveRefIfPresent(it, baseUri) }
         val openBranches = branches.indices
             .filter { docVal == null || isCompatibleWithDocument(branches[it], docVal) }
             .map { Branch.Index(it) }
@@ -369,14 +370,14 @@ internal class SchemaNavigator(
         ref: ResolvedRef,
         docVal: KsonValue
     ): Boolean {
-        val progress = SchemaProgress(ref.resolvedValue, ref.resolvedValueBaseUri, indexedDocuments)
+        val progress = SchemaProgress(ref.resolvedValue, ref.resolvedValueBaseUri, schemaDocumentIndex)
         return !progress.rejects(docVal, forgiving = incompleteRegion)
     }
 
     /** Classify [ifCondition] against [docVal] into an [IfState]. */
     private fun evaluateIf(ifCondition: KsonValue, baseUri: UriReference, docVal: KsonValue?): IfState {
         if (docVal == null) return IfState.UNDETERMINED
-        val progress = SchemaProgress(ifCondition, baseUri, indexedDocuments)
+        val progress = SchemaProgress(ifCondition, baseUri, schemaDocumentIndex)
         if (progress.accepts(docVal)) return IfState.MATCH
         return if (progress.rejects(docVal, forgiving = incompleteRegion)) {
             IfState.NO_MATCH

@@ -15,7 +15,7 @@ class SchemaProgressTest {
 
     private fun progressTowards(schema: String): SchemaProgress {
         val node = kson(schema)
-        return SchemaProgress(node, UriReference.parse(""), IndexedSchemaDocuments(SchemaDocument(node)))
+        return SchemaProgress(node, UriReference.parse(""), SchemaDocumentIndex(SchemaDocument(node)))
     }
 
     private fun locationOf(property: String, document: KsonValue) =
@@ -47,13 +47,13 @@ class SchemaProgressTest {
             """.trimIndent()
         )
         val retrievalUri = UriReference.parse("https://example.org/root")
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, retrievalUri))
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root, retrievalUri))
 
-        val underItsRetrievalUri = SchemaProgress(root, retrievalUri, indexedDocuments)
+        val underItsRetrievalUri = SchemaProgress(root, retrievalUri, schemaDocumentIndex)
         assertTrue(underItsRetrievalUri.accepts(kson("3")))
         assertTrue(underItsRetrievalUri.rejects(kson("three")))
 
-        val elsewhere = SchemaProgress(root, UriReference.parse("https://example.org/elsewhere"), indexedDocuments)
+        val elsewhere = SchemaProgress(root, UriReference.parse("https://example.org/elsewhere"), schemaDocumentIndex)
         assertFalse(elsewhere.accepts(kson("3")))
         assertFalse(elsewhere.rejects(kson("three")))
     }

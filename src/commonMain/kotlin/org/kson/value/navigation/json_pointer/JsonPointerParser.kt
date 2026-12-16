@@ -67,7 +67,7 @@ class JsonPointerParser(pointerString: String) : PointerParser(pointerString) {
             }
         }
 
-        tokens.add(Tokens.Literal(tokenBuilder.toString()))
+        tokens.add(Tokens.Literal(ReferenceToken(tokenBuilder.toString())))
         return true
     }
 }

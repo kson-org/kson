@@ -363,12 +363,12 @@ class CommandLineInterfaceTest {
                 ✓ No errors or warnings found
 
                 Tokens:
-                  UNQUOTED_STRING: 'key' at 0:0-0:3
-                  COLON: ':' at 0:3-0:4
-                  STRING_OPEN_QUOTE: '"' at 0:5-0:6
-                  STRING_CONTENT: 'value' at 0:6-0:11
-                  STRING_CLOSE_QUOTE: '"' at 0:11-0:12
-                  EOF: '' at 0:12-0:12
+                  UNQUOTED_STRING: 'key' at 1:1-1:4
+                  COLON: ':' at 1:4-1:5
+                  STRING_OPEN_QUOTE: '"' at 1:6-1:7
+                  STRING_CONTENT: 'value' at 1:7-1:12
+                  STRING_CLOSE_QUOTE: '"' at 1:12-1:13
+                  EOF: '' at 1:13-1:13
                 
             """.trimIndent()),
             "--show-tokens"
@@ -386,20 +386,20 @@ class CommandLineInterfaceTest {
                 error2: 3.4.5 
             """.trimIndent(),
             expectedOutput = OutputExpectation.Failure("""
-                [ERROR] Object properties must be `key: value` pairs at 1:4
-                [ERROR] Invalid character `.` found in this number. If a string was intended, add quotes: unquoted strings must start with a letter or `_` at 3:8
-                
-                
+                [ERROR] Object properties must be `key: value` pairs at 2:5
+                [ERROR] Invalid character `.` found in this number. If a string was intended, add quotes: unquoted strings must start with a letter or `_` at 4:9
+
+
                 Tokens:
-                  UNQUOTED_STRING: 'error1' at 0:0-0:6
-                  COLON: ':' at 0:6-0:7
-                  CURLY_BRACE_L: '{' at 0:8-0:9
-                  UNQUOTED_STRING: 'key' at 1:4-1:7
-                  CURLY_BRACE_R: '}' at 2:0-2:1
-                  UNQUOTED_STRING: 'error2' at 3:0-3:6
-                  COLON: ':' at 3:6-3:7
-                  NUMBER: '3.4.5' at 3:8-3:13
-                  EOF: '' at 3:14-3:14
+                  UNQUOTED_STRING: 'error1' at 1:1-1:7
+                  COLON: ':' at 1:7-1:8
+                  CURLY_BRACE_L: '{' at 1:9-1:10
+                  UNQUOTED_STRING: 'key' at 2:5-2:8
+                  CURLY_BRACE_R: '}' at 3:1-3:2
+                  UNQUOTED_STRING: 'error2' at 4:1-4:7
+                  COLON: ':' at 4:7-4:8
+                  NUMBER: '3.4.5' at 4:9-4:14
+                  EOF: '' at 4:15-4:15
 
             """.trimIndent()),
             "--show-tokens"
@@ -416,7 +416,7 @@ class CommandLineInterfaceTest {
             SubCommands.VALIDATE,
             input = """{ name: "Alice", name: "Bob" }""",
             expectedOutput = OutputExpectation.Failure(
-                """[WARNING] Duplicate key "name" in object at 0:17""" + "\n"
+                """[WARNING] Duplicate key "name" in object at 1:18""" + "\n"
             )
         )
     }

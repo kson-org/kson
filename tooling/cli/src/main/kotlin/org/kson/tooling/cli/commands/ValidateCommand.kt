@@ -64,7 +64,7 @@ class ValidateCommand : BaseKsonCommand() {
         if (showTokens) {
             outputString += "\n\nTokens:\n"
             analysis.tokens.forEach { token ->
-                outputString += "  ${token.tokenType}: '${token.text}' at ${token.start.line}:${token.start.column}-${token.end.line}:${token.end.column}\n"
+                outputString += "  ${token.tokenType}: '${token.text}' at ${token.start.render1Based()}-${token.end.render1Based()}\n"
             }
         }
 
