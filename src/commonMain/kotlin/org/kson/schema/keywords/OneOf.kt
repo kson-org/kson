@@ -6,6 +6,7 @@ import org.kson.parser.messages.MessageType.SCHEMA_ONE_OF_MULTIPLE_MATCHES
 import org.kson.parser.messages.MessageType.SCHEMA_ONE_OF_VALIDATION_FAILED
 import org.kson.schema.JsonSchema
 import org.kson.schema.ValidationContext
+import org.kson.schema.descriptionWithDefault
 import org.kson.validation.ValidationMode
 
 /**

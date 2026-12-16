@@ -6,6 +6,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonBooleanSchema
 import org.kson.schema.ValidationContext
 import org.kson.schema.JsonSchema
+import org.kson.schema.descriptionWithDefault
 
 /**
  * The `additionalProperties` keyword: [schema] applies to each property that [properties] does not name and

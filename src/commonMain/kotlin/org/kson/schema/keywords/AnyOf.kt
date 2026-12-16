@@ -5,6 +5,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType.SCHEMA_ANY_OF_VALIDATION_FAILED
 import org.kson.schema.JsonSchema
 import org.kson.schema.ValidationContext
+import org.kson.schema.descriptionWithDefault
 
 /**
  * The `anyOf` keyword: the instance must be valid by at least one of its [branches].

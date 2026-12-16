@@ -11,9 +11,6 @@ import org.kson.schema.keywords.Enum
 import org.kson.validation.SourceContext
 import org.kson.validation.Validator
 
-/** Fallback description used when a schema has no title, description, or recognizable structure to describe. */
-private const val GENERIC_OBJECT_SCHEMA_DESCRIPTION = "JSON Object Schema"
-
 /** A value read at a schema position */
 sealed interface Subschema {
   /** The errors in this subschema and the subschemas below it */
@@ -25,11 +22,6 @@ sealed interface JsonSchema: Subschema, Validator {
   /** The keywords of this schema */
   val keywords: List<Keyword>
 
-  /**
-   * A guaranteed non-null description for this schema that may be used in user-facing messages.  Should be defaulted
-   * to something reasonable (if not as helpful) when the schema provides neither a description nor a title
-   */
-  fun descriptionWithDefault(): String
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext)
 }
 
@@ -80,34 +72,6 @@ internal class JsonObjectSchema(
   val description: String? get() = keyword<Description>()?.value
 
   internal val ref: Ref? get() = keyword<Ref>()
-
-  override fun descriptionWithDefault(): String {
-    return description ?: title ?: synthesizeDescription() ?: GENERIC_OBJECT_SCHEMA_DESCRIPTION
-  }
-
-  /** A description from the structure of a lone `$ref` or combinator, or `null` when too generic to name. */
-  private fun synthesizeDescription(): String? {
-    return when (val sole = keywords.singleOrNull { (it is Assertion || it is Applicator) && it !is Type }) {
-      is Ref -> sole.refShortName()
-      is OneOf -> combinatorDescription("one of", sole.branches)
-      is AnyOf -> combinatorDescription("any of", sole.branches)
-      is AllOf -> combinatorDescription("all of", sole.members)
-      else -> null
-    }
-  }
-
-  /** `null` as soon as any branch is anonymous: a partial list would read as the only allowed shapes. */
-  private fun combinatorDescription(prefix: String, branches: List<JsonSchema>): String? {
-    if (branches.isEmpty()) return null
-    val names = branches.map { branchName(it) ?: return null }
-    return "$prefix: ${names.joinToString(", ")}"
-  }
-
-  private fun branchName(branch: JsonSchema): String? {
-    if (branch !is JsonObjectSchema) return null
-    branch.title?.let { return it }
-    return branch.ref?.refShortName()
-  }
 
   /**
    * This schema plus the target of its `$ref` and each `allOf` member, transitively: all of them
@@ -192,7 +156,6 @@ internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
   override val errors: List<LoggedMessage> get() = emptyList()
   override val keywords: List<Keyword> get() = emptyList()
 
-  override fun descriptionWithDefault() = if (valid) "This schema accepts all JSON as valid" else "This schema rejects all JSON as invalid"
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
     if (valid) {
       return
