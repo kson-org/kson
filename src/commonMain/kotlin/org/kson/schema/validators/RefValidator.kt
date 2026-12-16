@@ -36,7 +36,7 @@ internal class RefValidator(
                 chainEnd.resolvedValue,
                 parseMessageSink,
                 chainEnd.resolvedValueBaseUri,
-                schemaDocumentIndex)
+                schemaDocumentIndex) as? JsonSchema
         }
         schema to parseMessageSink.loggedMessages()
     }

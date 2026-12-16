@@ -13,7 +13,8 @@ import org.kson.value.KsonValue
  * that can't be read constrains nothing.
  */
 class SchemaProgress(node: KsonValue, baseUri: UriReference, schemaDocumentIndex: SchemaDocumentIndex) {
-    private val schema: JsonSchema? = SchemaParser.parseSchemaElement(node, MessageSink(), baseUri, schemaDocumentIndex)
+    private val schema: JsonSchema? =
+        SchemaParser.parseSchemaElement(node, MessageSink(), baseUri, schemaDocumentIndex) as? JsonSchema
 
     /**
      * Whether [value] already satisfies the schema.  Not the opposite of [rejects]: an unfinished value may do

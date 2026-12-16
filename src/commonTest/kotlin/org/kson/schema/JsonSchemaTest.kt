@@ -85,6 +85,28 @@ interface JsonSchemaTest {
     }
 
     /**
+     * Validates [ksonSource] against [schemaJson], a schema with errors of its own, and returns the messages from
+     * validating.  Parsing [schemaJson] must report errors of exactly the [expectedSchemaMessageTypes].
+     */
+    fun validateAgainstSchemaWithErrors(
+        ksonSource: String,
+        schemaJson: String,
+        expectedSchemaMessageTypes: List<MessageType>
+    ): List<LoggedMessage> {
+        val schemaParseResult = KsonCore.parseSchema(schemaJson)
+        assertEquals(
+            expectedSchemaMessageTypes,
+            schemaParseResult.messages.map { it.message.type },
+            "Parsing the schema should report these errors"
+        )
+        val jsonSchema = assertNotNull(schemaParseResult.jsonSchema, "Should produce a schema despite its errors")
+        return KsonCore.parseToAst(
+            ksonSource.trimIndent(),
+            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema)
+        ).messages
+    }
+
+    /**
      * Assertion helper for testing that [source] is successfully parsed by the schema parser
      * (produces non-null jsonSchema) with no error messages
      */
