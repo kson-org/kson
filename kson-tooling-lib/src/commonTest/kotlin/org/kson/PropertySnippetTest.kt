@@ -753,6 +753,14 @@ class PropertySnippetTest {
     }
 
     @Test
+    fun newBracketListItemOpensItsPropertyValue() {
+        // A key may touch the brackets, as it may touch braces, so the new item is an object and not the bare key
+        assertEquals("items: [id: '<caret>']", accept(layoutSchema, "items: [<caret>]", "id"))
+        assertEquals("items: [ id: '<caret>' ]", accept(layoutSchema, "items: [ <caret> ]", "id"))
+        assertEquals("items: [{id: x}, id: '<caret>']", accept(layoutSchema, "items: [{id: x}, <caret>]", "id"))
+    }
+
+    @Test
     fun duplicateKeyDoesNotMisleadTheCheck() {
         // A key named like the probe that places the new key would be a duplicate like these `tags`
         assertEquals(
