@@ -125,7 +125,7 @@ internal class JsonObjectSchema(
     while (pending.isNotEmpty()) {
       val (schema, followedTargets) = pending.removeFirst()
       sources.add(schema)
-      val target = schema.ref?.chainEnd()
+      val target = schema.ref?.resolvedSchema()
       if (target is JsonObjectSchema && followedTargets.none { it === target }) {
         pending.add(target to followedTargets + target)
       }

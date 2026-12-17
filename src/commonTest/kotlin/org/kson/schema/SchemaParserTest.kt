@@ -631,6 +631,7 @@ class SchemaParserTest : JsonSchemaTest {
     @Test
     fun testMalformedNotSubSchemaDoesNotSilentlyAccept() {
         // A `not` whose schema is malformed constrains nothing, so the schema's error is what tells the user
+        // something is wrong
         assertSchemaHasValidationErrors(
             "not: 42",
             listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN)

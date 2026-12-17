@@ -48,7 +48,7 @@ class RefValidatorTest : JsonSchemaTest {
                 definitions: { a: { '$ref': '#/definitions/b' }, b: { type: string } }
             """.trimIndent()
         )
-        assertSame<Subschema?>(schemas.schemaAt("definitions", "b"), schemas.refAt("properties", "p").chainEnd())
+        assertSame<Subschema?>(schemas.schemaAt("definitions", "b"), schemas.refAt("properties", "p").resolvedSchema())
     }
 
     @Test
@@ -59,12 +59,12 @@ class RefValidatorTest : JsonSchemaTest {
                 definitions: { a: { '$ref': '#/definitions/b' }, b: { '$ref': '#/definitions/a' } }
             """.trimIndent()
         )
-        assertNull(schemas.refAt("properties", "p").chainEnd())
+        assertNull(schemas.refAt("properties", "p").resolvedSchema())
     }
 
     @Test
     fun aChainWhoseRefNamesNothingHasNoEnd() {
-        assertNull(SchemaFixture(propertyRefToARefThatNamesNothing).refAt("properties", "p").chainEnd())
+        assertNull(SchemaFixture(propertyRefToARefThatNamesNothing).refAt("properties", "p").resolvedSchema())
     }
 
     @Test
