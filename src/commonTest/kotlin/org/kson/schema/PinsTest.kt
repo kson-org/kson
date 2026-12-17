@@ -1,8 +1,6 @@
 package org.kson.schema
 
 import org.kson.KsonCore
-import org.kson.parser.MessageSink
-import org.kson.uri.UriReference
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
@@ -15,26 +13,14 @@ class PinsTest {
     private fun kson(source: String): KsonValue =
         assertNotNull(KsonCore.parseToAst(source).ksonValue, "should parse: $source")
 
-    private fun compile(node: KsonValue, baseUri: UriReference, schemaDocumentIndex: SchemaDocumentIndex): JsonSchema? =
-        SchemaParser.parseSchemaElement(node, MessageSink(), baseUri, schemaDocumentIndex) as? JsonSchema
-
-    private fun compiled(schema: String): JsonSchema {
-        val node = kson(schema)
-        return assertNotNull(
-            compile(node, UriReference.parse(""), SchemaDocumentIndex(SchemaDocument(node))),
-            "should compile: $schema"
-        )
-    }
+    private fun compiled(schema: String): JsonSchema =
+        assertIs<JsonSchema>(SchemaDocumentIndex(SchemaDocument(kson(schema))).rootSchema)
 
     private fun branchesOf(union: String): List<JsonSchema> {
         val root = kson(union) as KsonObject
         val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(root))
         val oneOf = root.propertyLookup.getValue("oneOf") as KsonList
-        return oneOf.elements.map {
-            val baseUri =
-                ResolvedRef(root, schemaDocumentIndex.rootBaseUri).descend(listOf(oneOf, it)).resolvedValueBaseUri
-            assertNotNull(compile(it, baseUri, schemaDocumentIndex), "should compile: $it")
-        }
+        return oneOf.elements.map { assertIs<JsonSchema>(schemaDocumentIndex.schemaOf(it)) }
     }
 
     private val shapes = branchesOf(

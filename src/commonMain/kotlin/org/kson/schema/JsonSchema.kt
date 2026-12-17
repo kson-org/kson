@@ -2,6 +2,7 @@ package org.kson.schema
 import org.kson.value.KsonNumber
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
+import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
@@ -19,7 +20,10 @@ import org.kson.validation.Validator
 private const val GENERIC_OBJECT_SCHEMA_DESCRIPTION = "JSON Object Schema"
 
 /** A value read at a schema position */
-sealed interface Subschema
+sealed interface Subschema {
+  /** The errors in this subschema and the subschemas below it */
+  val errors: List<LoggedMessage>
+}
 
 /** A schema that validates [KsonValue]s */
 sealed interface JsonSchema: Subschema, Validator {
@@ -37,10 +41,20 @@ sealed interface JsonSchema: Subschema, Validator {
 /** A value at a schema position that is not a schema */
 internal sealed interface NotASchema : Subschema {
   /** A value that is neither an object nor a boolean */
-  data object Unreadable : NotASchema
+  class Unreadable(value: KsonValue) : NotASchema {
+    override val errors: List<LoggedMessage> =
+      listOf(LoggedMessage(value.location, MessageType.SCHEMA_OBJECT_OR_BOOLEAN.create()))
+  }
 
   /** A schema object whose `$ref` does not resolve */
-  data object DanglingRef : NotASchema
+  class DanglingRef(val ref: KsonString, failure: RefResolution.Failure) : NotASchema {
+    override val errors: List<LoggedMessage> = listOf(
+      LoggedMessage(ref.location, when (failure) {
+        is RefResolution.NotFound -> MessageType.SCHEMA_REF_RESOLUTION_FAILED.create(ref.value)
+        is RefResolution.MalformedPointer -> failure.message
+      })
+    )
+  }
 }
 
 internal fun JsonSchema.isValid(
@@ -57,6 +71,7 @@ internal fun JsonSchema.isValid(
  * The main [JsonSchema] object representation
  */
 internal class JsonObjectSchema(
+    override val errors: List<LoggedMessage>,
     val title: String?,
     val description: String?,
     val comment: String?,
@@ -65,6 +80,9 @@ internal class JsonObjectSchema(
 
     override val keywords: List<JsonSchemaValidator>
 ) : JsonSchema {
+
+  /** The `$ref` of this schema */
+  internal val ref: RefValidator? get() = keywords.filterIsInstance<RefValidator>().firstOrNull()
 
   override fun descriptionWithDefault(): String {
     return description ?: title ?: synthesizeDescription() ?: GENERIC_OBJECT_SCHEMA_DESCRIPTION
@@ -91,13 +109,11 @@ internal class JsonObjectSchema(
   private fun branchName(branch: JsonSchema): String? {
     if (branch !is JsonObjectSchema) return null
     branch.title?.let { return it }
-    return branch.soleRefValidator()?.refShortName()
+    return branch.ref?.refShortName()
   }
 
-  private fun soleRefValidator(): RefValidator? = keywords.singleOrNull() as? RefValidator
-
   /**
-   * This schema plus the target of a lone `$ref` and each `allOf` member, transitively: all of them
+   * This schema plus the target of its `$ref` and each `allOf` member, transitively: all of them
    * constrain the same document.  Property schemas aren't followed, so a self-referential
    * `child: { $ref: node }` can't recurse, and a `$ref` to a target already followed on the way to it is skipped,
    * so neither can a `$ref` cycle.  A schema reached along several `allOf`/`$ref` paths is
@@ -105,24 +121,24 @@ internal class JsonObjectSchema(
    */
   private fun compositionSources(): List<JsonObjectSchema> {
     val sources = mutableListOf<JsonObjectSchema>()
-    val pending = ArrayDeque(listOf(this to emptyList<RefValidator>()))
+    val pending = ArrayDeque(listOf(this to emptyList<JsonSchema>()))
     while (pending.isNotEmpty()) {
-      val (schema, followedRefs) = pending.removeFirst()
+      val (schema, followedTargets) = pending.removeFirst()
       sources.add(schema)
-      val ref = schema.soleRefValidator()
-      if (ref != null && followedRefs.none(ref::hasSameTargetAs)) {
-        (ref.resolvedSchema() as? JsonObjectSchema)?.let { pending.add(it to followedRefs + ref) }
+      val target = schema.ref?.resolvedSchema()
+      if (target is JsonObjectSchema && followedTargets.none { it === target }) {
+        pending.add(target to followedTargets + target)
       }
       schema.keywords.filterIsInstance<AllOfValidator>()
         .flatMap { it.allOf.filterIsInstance<JsonObjectSchema>() }
-        .mapTo(pending) { it to followedRefs }
+        .mapTo(pending) { it to followedTargets }
     }
     return sources
   }
 
   /**
-   * Those of the [present] properties that `const` or `enum` fixes to a value set, directly or through a lone
-   * `$ref`, across every [compositionSources] schema.  A property several of them pin is pinned to the
+   * Those of the [present] properties that `const` or `enum` fixes to a value set, directly or through a `$ref`,
+   * across every [compositionSources] schema.  A property several of them pin is pinned to the
    * intersection, which may be empty.
    */
   internal fun pinnedProperties(present: Set<String>): Map<String, Set<KsonValue>> {
@@ -177,6 +193,7 @@ internal class JsonObjectSchema(
  * The most basic valid JsonSchema: `true` accepts all Json, `false` accepts none.
  */
 internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
+  override val errors: List<LoggedMessage> get() = emptyList()
   override val keywords: List<JsonSchemaValidator> get() = emptyList()
 
   override fun descriptionWithDefault() = if (valid) "This schema accepts all JSON as valid" else "This schema rejects all JSON as invalid"

@@ -3189,4 +3189,50 @@ class SchemaCompletionLocationTest {
             setOf("note")
         )
     }
+
+    /** A schema that can't be read constrains nothing, so the branch holding it still fits the document. */
+    @Test
+    fun testABranchWithASchemaItCannotReadStillFitsTheDocument() {
+        val schema = $$"""
+            anyOf:
+              - properties: { kind: { const: a }, malformed: 42, unresolved: { '$ref': '#/nope' }, onlyA: { type: string } }
+              - properties: { kind: { const: b }, onlyB: { type: string } }
+        """.trimIndent()
+
+        assertCompletionLabels(
+            schema,
+            """
+                kind: a
+                malformed: 1
+                unresolved: 1
+                <caret>
+            """.trimIndent(),
+            setOf("onlyA")
+        )
+    }
+
+    @Test
+    fun testAnIfWithASchemaItCannotReadStillDecides() {
+        val schema = """
+            properties: { mode: { type: string } }
+            if: { properties: { mode: { const: x }, malformed: 42 }, required: [mode] }
+            then: { properties: { thenProp: { type: string } } }
+            else: { properties: { elseProp: { type: string } } }
+        """.trimIndent()
+
+        assertCompletionLabels(
+            schema,
+            """
+                mode: x
+                malformed: 1
+                <caret>
+            """.trimIndent(),
+            setOf("thenProp")
+        )
+    }
+
+    @Test
+    fun testAnAnyOfBranchThatIsNoSchemaLeavesTheOthers() {
+        assertCompletionLabels("anyOf: [42, { properties: { b: { type: string } } }]", "<caret>", setOf("b"))
+    }
 }

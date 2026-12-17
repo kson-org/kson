@@ -348,7 +348,7 @@ internal class SchemaNavigator(
         depth: Int
     ): List<Pair<KsonValue, BranchStep>> {
         val ifCondition = schemaObj.propertyLookup["if"] ?: return emptyList()
-        val openBranches = when (evaluateIf(ifCondition, baseUri, docVal)) {
+        val openBranches = when (evaluateIf(ifCondition, docVal)) {
             IfState.MATCH -> listOf(Branch.Then)
             IfState.NO_MATCH -> listOf(Branch.Else)
             IfState.UNDETERMINED -> listOf(Branch.Then, Branch.Else)
@@ -370,14 +370,14 @@ internal class SchemaNavigator(
         ref: ResolvedRef,
         docVal: KsonValue
     ): Boolean {
-        val progress = SchemaProgress(ref.resolvedValue, ref.resolvedValueBaseUri, schemaDocumentIndex)
+        val progress = SchemaProgress(schemaDocumentIndex.schemaOf(ref.resolvedValue))
         return !progress.rejects(docVal, forgiving = incompleteRegion)
     }
 
     /** Classify [ifCondition] against [docVal] into an [IfState]. */
-    private fun evaluateIf(ifCondition: KsonValue, baseUri: UriReference, docVal: KsonValue?): IfState {
+    private fun evaluateIf(ifCondition: KsonValue, docVal: KsonValue?): IfState {
         if (docVal == null) return IfState.UNDETERMINED
-        val progress = SchemaProgress(ifCondition, baseUri, schemaDocumentIndex)
+        val progress = SchemaProgress(schemaDocumentIndex.schemaOf(ifCondition))
         if (progress.accepts(docVal)) return IfState.MATCH
         return if (progress.rejects(docVal, forgiving = incompleteRegion)) {
             IfState.NO_MATCH

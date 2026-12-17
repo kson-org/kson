@@ -1,6 +1,7 @@
 package org.kson.schema
 
 import org.kson.parser.messages.Message
+import org.kson.stdlibx.concurrent.withLock
 import org.kson.uri.UriReference
 import org.kson.value.navigation.json_pointer.FragmentPointer
 import org.kson.value.navigation.json_pointer.ReferenceToken
@@ -33,8 +34,13 @@ class SchemaDocumentIndex(
         fun below(tokens: List<ReferenceToken>) = DocumentPointer(document, path + tokens)
     }
 
-    /** The meta-schema, the root and the additional documents */
+    private val metaSchema =
+        SchemaDocument(KsonDraft7MetaSchema.schemaValue, UriReference.parse(KsonDraft7MetaSchema.ID))
+
+    /** The root, the additional documents and the meta-schema */
     private val documents: List<SchemaDocument>
+
+    private fun isMetaSchema(document: Int) = documents[document] === metaSchema
 
     /** The root of the last of [root] and [additionalDocuments] retrieved from each URI, by that URI */
     private val documentRootsByUri: Map<UriReference, DocumentPointer>
@@ -46,12 +52,20 @@ class SchemaDocumentIndex(
     private val schemasById = mutableMapOf<UriReference, MutableSet<DocumentPointer>>()
 
     /**
-     * Ranks schemas whose `$id`s resolve to the same URI: the URI identifies the highest-ranked one
+     * Ranks schemas whose `$id`s resolve to the same URI: the URI identifies the highest-ranked one.  The meta-schema
+     * ranks lowest.
      *
      * TODO: report an error when several schemas share a URI, which draft 7 leaves undefined, instead of picking one
      */
-    private val idOrder =
-        compareBy<DocumentPointer>({ it.path.size }, { it.document }, { schemas.getValue(it).location.startOffset })
+    private val idOrder = compareBy<DocumentPointer>(
+        { !isMetaSchema(it.document) },
+        { it.path.size },
+        { it.document },
+        { schemas.getValue(it).location.startOffset }
+    )
+
+    /** The subschema read at each pointer so far.  Every read and write of this map locks on the map itself. */
+    private val schemasRead = mutableMapOf<DocumentPointer, Subschema>()
 
     /** The base URI [root]'s value is read under: its retrieval URI without a fragment, or else empty */
     val rootBaseUri: UriReference = root.initialBaseUri
@@ -60,12 +74,54 @@ class SchemaDocumentIndex(
         require(additionalDocuments.all { it.initialBaseUri.toString().isNotEmpty() }) {
             "Each additional schema document needs the URI it was retrieved from"
         }
-        val metaSchema = SchemaDocument(KsonDraft7MetaSchema.schemaValue, UriReference.parse(KsonDraft7MetaSchema.ID))
-        documents = listOf(metaSchema, root) + additionalDocuments
+        documents = listOf(root) + additionalDocuments + metaSchema
         // only its `$id` identifies the meta-schema, so any other schema claiming its URI wins
-        documentRootsByUri =
-            documents.indices.drop(1).associateBy({ documents[it].initialBaseUri }) { DocumentPointer(it, emptyList()) }
+        documentRootsByUri = documents.indices.filterNot(::isMetaSchema)
+            .associateBy({ documents[it].initialBaseUri }) { DocumentPointer(it, emptyList()) }
         Indexer().indexDocuments()
+    }
+
+    private val rootPointer = DocumentPointer(document = documents.indexOfFirst { it === root }, path = emptyList())
+
+    /** The subschema [root] holds */
+    internal val rootSchema: Subschema get() = schemaAt(rootPointer)
+
+    /**
+     * The subschema at [pointer], which must point to a value.  There is one subschema per pointer: it is read when
+     * first asked for, and every later call returns the same object.
+     */
+    private fun schemaAt(pointer: DocumentPointer): Subschema =
+        withLock(schemasRead) { schemasRead[pointer] ?: readSchemaAt(pointer).also { schemasRead[pointer] = it } }
+
+    /**
+     * Reads the value at [pointer] as a subschema.  Reading never fails: whatever is wrong with the value becomes one
+     * of the subschema's [errors][Subschema.errors].
+     */
+    private fun readSchemaAt(pointer: DocumentPointer): Subschema =
+        readSchema(checkNotNull(valueAt(pointer)), LookupAt(pointer))
+
+    /** The [SchemaLookup] of the schema object at [pointer] */
+    private inner class LookupAt(private val pointer: DocumentPointer) : SchemaLookup {
+        override fun subschema(path: List<ReferenceToken>) = schemaAt(pointer.below(path))
+
+        override fun schemaNamedBy(ref: String): SchemaResolution {
+            val refUri = baseUriOf(pointer).resolve(ref)
+            val target = pointerNamedBy(refUri) ?: return SchemaResolution.Failed(resolutionFailure(refUri))
+            // no lock of its own: schemaAt's cache already returns one schema per pointer
+            return SchemaResolution.Found(lazy(LazyThreadSafetyMode.PUBLICATION) { schemaAt(target) })
+        }
+    }
+
+    /**
+     * The subschema read from [value], which must be a value inside one of the documents: the very object, not one
+     * equal to it
+     */
+    // schema todo remove once tooling navigates by schema instead of by value: this searches the documents
+    fun schemaOf(value: KsonValue): Subschema {
+        val pointer = documents.indices.firstNotNullOfOrNull { document ->
+            pathTo(value, documents[document].value)?.let { DocumentPointer(document, it) }
+        }
+        return schemaAt(requireNotNull(pointer) { "The value is in none of the documents" })
     }
 
     /** The retrieval URIs of referenced documents that were not supplied */
@@ -88,10 +144,7 @@ class SchemaDocumentIndex(
      */
     fun resolveRef(ref: String, currentBaseUri: UriReference): RefResolution {
         val refUri = currentBaseUri.resolve(ref)
-        val target = pointerNamedBy(refUri) ?: return when (val fragmentPointer = refUri.fragmentPointer()) {
-            is FragmentPointer.Malformed -> RefResolution.MalformedPointer(fragmentPointer.message)
-            else -> RefResolution.NotFound
-        }
+        val target = pointerNamedBy(refUri) ?: return resolutionFailure(refUri)
         return RefResolution.Found(ResolvedRef(checkNotNull(valueAt(target)), baseUriOf(target)))
     }
 
@@ -237,6 +290,20 @@ class SchemaDocumentIndex(
     }
 }
 
+/** The JSON Pointer tokens from [from] to [target] inside it, or null when [target] is not inside [from] */
+private fun pathTo(target: KsonValue, from: KsonValue): List<ReferenceToken>? = when {
+    from === target -> emptyList()
+    // a value is located inside its parent, so the search skips any value that does not contain the target
+    target.location !in from.location -> null
+    from is KsonObject -> from.propertyLookup.firstNotNullOfOrNull { (key, value) ->
+        pathTo(target, value)?.let { listOf(ReferenceToken(key)) + it }
+    }
+    from is KsonList -> from.elements.withIndex().firstNotNullOfOrNull { (index, element) ->
+        pathTo(target, element)?.let { listOf(ReferenceToken(index.toString())) + it }
+    }
+    else -> null
+}
+
 /** The base URI this document's root `$id` resolves against: its retrieval URI without a fragment, or else empty */
 private val SchemaDocument.initialBaseUri: UriReference
     get() = retrievalUri?.withoutFragment() ?: UriReference.parse("")
@@ -287,6 +354,13 @@ fun UriReference.withIdOf(schema: KsonValue): UriReference {
 /** This URI without its fragment when that is empty, as `other.json#` identifies the same schema as `other.json` */
 private fun UriReference.withoutEmptyFragment(): UriReference = if (fragment == "") withoutFragment() else this
 
+/** Why [uri] names no value */
+private fun resolutionFailure(uri: UriReference): RefResolution.Failure =
+    when (val fragmentPointer = uri.fragmentPointer()) {
+        is FragmentPointer.Malformed -> RefResolution.MalformedPointer(fragmentPointer.message)
+        else -> RefResolution.NotFound
+    }
+
 /**
  * A schema node resolved during navigation, carrying the context of how it was found.
  *
@@ -316,6 +390,27 @@ sealed interface RefResolution {
 
     /** The `$ref`'s fragment is a malformed JSON Pointer, as [message] explains */
     data class MalformedPointer(val message: Message) : Failure
+}
+
+/** Finds the subschemas below a schema object that is being read, and the schema its `$ref` names */
+internal interface SchemaLookup {
+    /** Returns the subschema at [path] below the schema object */
+    fun subschema(path: List<ReferenceToken>): Subschema
+
+    /** Returns the schema that [ref] names, or why it names none.  [ref] is the value of the schema object's `$ref`. */
+    fun schemaNamedBy(ref: String): SchemaResolution
+}
+
+/** The subschema a `$ref` names, or why it names none */
+internal sealed interface SchemaResolution {
+    /**
+     * The `$ref` names [target].  [target] is read only when first asked for, because the `$ref` may name a schema
+     * that is still being read, such as the one it is in.
+     */
+    class Found(val target: Lazy<Subschema>) : SchemaResolution
+
+    /** The `$ref` names no schema, for the reason [failure] gives */
+    class Failed(val failure: RefResolution.Failure) : SchemaResolution
 }
 
 /** A `$ref` that couldn't be followed to a schema, and why */

@@ -3,6 +3,8 @@ package org.kson.schema.validators
 import org.kson.schema.JsonSchemaTest
 import org.kson.parser.messages.MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED
 import org.kson.parser.messages.MessageType.SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH
+import org.kson.parser.messages.MessageType.SCHEMA_OBJECT_OR_BOOLEAN
+import org.kson.parser.messages.MessageType.SCHEMA_REF_RESOLUTION_FAILED
 import org.kson.parser.messages.MessageType.SCHEMA_VALUE_TYPE_MISMATCH
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -499,6 +501,46 @@ class AdditionalPropertiesValidatorTest : JsonSchemaTest {
             "Property 'task_a' must conform to 'JSON Object Schema'",
             errors[0].message.toString()
         )
+    }
+
+    @Test
+    fun testCombinatorBesideAKeywordThatConstrainsNothingIsStillNamed() {
+        // a keyword holding what is not a schema is dropped, so the `oneOf` is still the only keyword of its schema
+        val errorTypes = mapOf(
+            "42" to SCHEMA_OBJECT_OR_BOOLEAN,
+            $$"""{"$ref": "#/nope"}""" to SCHEMA_REF_RESOLUTION_FAILED
+        )
+        for (keyword in listOf("not", "contains", "propertyNames", "additionalProperties", "items", "if")) {
+            for ((notASchema, errorType) in errorTypes) {
+                val errors = validateAgainstSchemaWithErrors(
+                    """
+                        task_a: "oops, should be an object"
+                    """,
+                    $$"""
+                        {
+                            "additionalProperties": {
+                                "$$keyword": $$notASchema,
+                                "oneOf": [
+                                    {"$ref": "#/$defs/TaskGroupModel"},
+                                    {"$ref": "#/$defs/TaskModel"}
+                                ]
+                            },
+                            "$defs": {
+                                "TaskGroupModel": {"type": "object"},
+                                "TaskModel": {"type": "object"}
+                            }
+                        }
+                    """,
+                    listOf(errorType)
+                )
+
+                assertEquals(
+                    "Property 'task_a' must conform to 'one of: TaskGroupModel, TaskModel'",
+                    errors[0].message.toString(),
+                    "$keyword: $notASchema"
+                )
+            }
+        }
     }
 
     @Test
