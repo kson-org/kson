@@ -5,7 +5,6 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.schema.*
 import org.kson.uri.UriReference
-import org.kson.validation.SourceContext
 import org.kson.value.navigation.json_pointer.FragmentPointer
 import org.kson.value.navigation.json_pointer.fragmentPointer
 
@@ -73,7 +72,7 @@ internal class RefValidator(
 
     private fun targetTitle(): String? = (resolvedSchema() as? JsonObjectSchema)?.title
 
-    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val (schema, parseErrors) = refParseResult
 
         if (schema == null) {
@@ -81,7 +80,7 @@ internal class RefValidator(
             return
         }
 
-        schema.validate(ksonValue, messageSink, sourceContext)
+        schema.validate(ksonValue, messageSink, context.sourceContext)
     }
 }
 

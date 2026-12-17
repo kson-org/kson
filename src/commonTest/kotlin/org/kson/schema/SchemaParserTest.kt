@@ -5,6 +5,7 @@ import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
 import kotlin.test.*
+import org.kson.CoreCompileConfig
 import org.kson.KsonCore
 
 class SchemaParserTest : JsonSchemaTest {
@@ -693,6 +694,43 @@ class SchemaParserTest : JsonSchemaTest {
             "propertyNames: 42",
             listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN)
         )
+    }
+
+    /** The messages validating [document] by [schema] reports */
+    private fun validationMessages(schema: JsonSchema, document: String): List<LoggedMessage> =
+        KsonCore.parseToAst(document, CoreCompileConfig(schemaJson = schema)).messages
+
+    /** Values that are not schemas, each with the error reading it reports */
+    private val notSchemas = mapOf(
+        "42" to MessageType.SCHEMA_OBJECT_OR_BOOLEAN,
+        $$"{ '$ref': '#/nope' }" to MessageType.SCHEMA_REF_RESOLUTION_FAILED
+    )
+
+    @Test
+    fun testAKeywordThatHoldsOneSchemaIsNotGivenWhenWhatItHoldsIsNotASchema() {
+        for (keyword in listOf("not", "contains", "propertyNames", "additionalProperties", "items")) {
+            for ((notASchema, errorType) in notSchemas) {
+                val source = "$keyword: $notASchema"
+                val parsed = KsonCore.parseSchema(source)
+                assertEquals(listOf(errorType), parsed.messages.map { it.message.type }, source)
+                assertEquals(emptyList(), assertNotNull(parsed.jsonSchema).keywords, source)
+            }
+        }
+    }
+
+    @Test
+    fun testAFailedTypeStopsNoOtherKeyword() {
+        val errorOfEachKeyword = listOf(
+            MessageType.SCHEMA_VALUE_TYPE_MISMATCH,
+            MessageType.SCHEMA_VALUE_TOO_SMALL,
+            MessageType.SCHEMA_ENUM_VALUE_NOT_ALLOWED
+        )
+        val schema = assertNotNull(KsonCore.parseSchema("{ type: string, minimum: 3, enum: [5] }").jsonSchema)
+        assertEquals(errorOfEachKeyword, validationMessages(schema, "1").map { it.message.type })
+
+        val propertySchema =
+            assertNotNull(KsonCore.parseSchema("properties: { p: { type: string, minimum: 3, enum: [5] } }").jsonSchema)
+        assertEquals(errorOfEachKeyword, validationMessages(propertySchema, "p: 1").map { it.message.type })
     }
 
     @Test

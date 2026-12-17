@@ -5,10 +5,10 @@ import org.kson.value.KsonValue
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
-import org.kson.validation.SourceContext
+import org.kson.schema.ValidationContext
 
 internal class EnumValidator(private val enum: KsonList) : JsonSchemaValidator {
-    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val enumValues = enum.elements
         if (!enumValues.contains(ksonValue)) {
             reportEnumValueNotAllowed(ksonValue, messageSink, enumValues)

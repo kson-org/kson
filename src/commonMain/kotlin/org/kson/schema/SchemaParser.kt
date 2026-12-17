@@ -31,12 +31,11 @@ internal object SchemaParser {
         schemaValue: KsonValue,
         messageSink: MessageSink,
         currentBaseUri: UriReference,
-        schemaDocumentIndex: SchemaDocumentIndex,
-        propertyName: String? = null
+        schemaDocumentIndex: SchemaDocumentIndex
     ): Subschema {
         return when (schemaValue) {
             is KsonBoolean -> JsonBooleanSchema(schemaValue.value)
-            is KsonObject -> parseObjectSchema(schemaValue, messageSink, currentBaseUri, schemaDocumentIndex, propertyName = propertyName)
+            is KsonObject -> parseObjectSchema(schemaValue, messageSink, currentBaseUri, schemaDocumentIndex)
             else -> {
                 messageSink.error(schemaValue.location, SCHEMA_OBJECT_OR_BOOLEAN.create())
                 NotASchema.Unreadable
@@ -48,8 +47,7 @@ internal object SchemaParser {
         schemaObject: KsonObject,
         messageSink: MessageSink,
         currentBaseUri: UriReference,
-        schemaDocumentIndex: SchemaDocumentIndex,
-        propertyName: String? = null
+        schemaDocumentIndex: SchemaDocumentIndex
     ): Subschema {
         val schemaProperties = schemaObject.propertyLookup
 
@@ -63,7 +61,7 @@ internal object SchemaParser {
         val updatedBaseUri = currentBaseUri.withIdOf(schemaObject)
 
         val metadata = parseMetadata(schemaProperties, updatedBaseUri, schemaDocumentIndex, messageSink)
-        val typeValidator = parseTypeValidator(schemaProperties, propertyName, messageSink)
+        val typeValidator = parseTypeValidator(schemaProperties, messageSink)
 
         // Order here drives the order errors land in messageSink; preserve it.
         val validators = buildList {
@@ -114,7 +112,7 @@ internal object SchemaParser {
         return JsonObjectSchema(
             metadata.title, metadata.description, metadata.comment,
             metadata.default, metadata.definitions,
-            typeValidator, validators
+            listOfNotNull(typeValidator) + validators
         )
     }
 
@@ -241,7 +239,7 @@ internal object SchemaParser {
         }
         val refValidator = RefValidator(target, schemaDocumentIndex, refString.value)
         return RefOutcome.Resolved(
-            JsonObjectSchema(null, null, null, null, null, null, listOf(refValidator))
+            JsonObjectSchema(null, null, null, null, null, listOf(refValidator))
         )
     }
 
@@ -333,12 +331,11 @@ internal object SchemaParser {
      */
     private fun parseTypeValidator(
         schemaProperties: Map<String, KsonValue>,
-        propertyName: String?,
         messageSink: MessageSink,
     ): TypeValidator? {
         val typeValue = schemaProperties["type"] ?: return null
         return when (typeValue) {
-            is KsonString -> TypeValidator(typeValue.value, propertyName)
+            is KsonString -> TypeValidator(listOf(typeValue.value))
             is KsonList -> {
                 val typeArrayEntries = ArrayList<String>()
                 for (element in typeValue.elements) {
@@ -348,7 +345,7 @@ internal object SchemaParser {
                         messageSink.error(element.location, SCHEMA_TYPE_ARRAY_ENTRY_ERROR.create())
                     }
                 }
-                TypeValidator(typeArrayEntries, propertyName)
+                TypeValidator(typeArrayEntries)
             }
             else -> {
                 messageSink.error(typeValue.location, SCHEMA_TYPE_TYPE_ERROR.create())
@@ -374,7 +371,7 @@ internal object SchemaParser {
         val propertySchemas = schemaProperties["properties"]?.let { properties ->
             if (properties is KsonObject) {
                 properties.propertyMap.entries.associate { (_, value) ->
-                    value.propName to parseSchemaElement(value.propValue, messageSink, updatedBaseUri, schemaDocumentIndex, value.propName.value)
+                    value.propName to parseSchemaElement(value.propValue, messageSink, updatedBaseUri, schemaDocumentIndex)
                 }
             } else {
                 messageSink.error(properties.location, SCHEMA_OBJECT_REQUIRED.create("properties"))

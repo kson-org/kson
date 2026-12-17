@@ -2,22 +2,18 @@ package org.kson.schema.validators
 
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
+import org.kson.schema.JsonSchemaValidator
+import org.kson.schema.ValidationContext
 import org.kson.schema.asSchemaInteger
 import org.kson.value.*
 
-/**
- * Json Schema `type:` validator
- */
-internal class TypeValidator(private val allowedTypes: List<String>, private val propertyName: String? = null) {
-  constructor(type: String, propertyName: String? = null) : this(listOf(type), propertyName)
-
+/** The `type` keyword: the instance must be of one of its [allowedTypes] */
+internal class TypeValidator(private val allowedTypes: List<String>) : JsonSchemaValidator {
   /**
-   * Validates whether the given [ksonValue] is valid according to this [TypeValidator].
-   * If [ksonValue] is invalid, validation errors are written to [messageSink] and this method returns false
-   *
-   * @return true if [ksonValue] is valid, [false otherwise]
+   * Reports [ksonValue] to [messageSink] if it has none of the allowed types, naming the property [context] gives,
+   * if any.
    */
-  fun validate(ksonValue: KsonValue, messageSink: MessageSink): Boolean {
+  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
     val nodeType = when (ksonValue) {
       is KsonBoolean -> "boolean"
       is KsonNull -> "null"
@@ -39,10 +35,7 @@ internal class TypeValidator(private val allowedTypes: List<String>, private val
     // embed blocks are strings, but also validate as objects so schemas can constrain their tag/content
     val embedAcceptedAsObject = ksonValue is EmbedBlock && allowedTypes.contains("object")
     if (!allowedTypes.contains(nodeType) && !integerAcceptedAsNumber && !embedAcceptedAsObject) {
-      messageSink.error(ksonValue.location, MessageType.SCHEMA_VALUE_TYPE_MISMATCH.create(propertyName ?: "", allowedTypes.joinToString(), nodeType))
-      return false
+      messageSink.error(ksonValue.location, MessageType.SCHEMA_VALUE_TYPE_MISMATCH.create(context.propertyName ?: "", allowedTypes.joinToString(), nodeType))
     }
-
-    return true
   }
 }

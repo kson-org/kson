@@ -217,10 +217,6 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
         assertContains(errors[0].message.toString(), "alpha")
     }
 
-    /**
-     * The real-world shape is `{ type: string, const: X }`; the sibling `type` parses into a separate
-     * validator, so the property still pins.
-     */
     @Test
     fun testOneOfDiscriminatorWithSiblingTypeSelectsMatchingBranch() {
         val errors = assertKsonSchemaErrorAtLocation(

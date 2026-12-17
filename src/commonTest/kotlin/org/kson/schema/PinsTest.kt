@@ -125,6 +125,22 @@ class PinsTest {
     }
 
     @Test
+    fun aPropertyPinnedTwiceIsPinnedToTheValuesBothPinsAdmit() {
+        val branches = branchesOf(
+            """
+                oneOf:
+                  - properties:
+                      kind: { const: circle, enum: [circle, ellipse] }
+                  - properties:
+                      kind: { const: square }
+            """.trimIndent()
+        )
+
+        assertPinned(Pins.ofAll(branches, kson("kind: circle")), branches = listOf(0))
+        assertNone(Pins.ofAll(branches, kson("kind: ellipse")), "kind" to listOf("circle", "square"))
+    }
+
+    @Test
     fun pinsAreReadThroughARefAndAllOf() {
         val branches = branchesOf(
             $$"""
@@ -596,11 +612,11 @@ class PinsTest {
 
     @Test
     fun aRefTargetPinsByTheSameRuleAsAnInlineSchema() {
-        val typeIsNoValidator = unionWithKindRef("A: { type: string, const: circle }")
-        assertPinned(Pins.ofAll(typeIsNoValidator, kson("kind: circle")), branches = listOf(0))
+        val typeBesideConst = unionWithKindRef("A: { type: string, const: circle }")
+        assertPinned(Pins.ofAll(typeBesideConst, kson("kind: circle")), branches = listOf(0))
 
-        val twoValidators = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
-        assertCandidates(Pins.ofAll(twoValidators, kson("kind: circle")), branches = listOf(0))
+        val enumBesideMinLength = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
+        assertPinned(Pins.ofAll(enumBesideMinLength, kson("kind: circle")), branches = listOf(0))
     }
 
     @Test
@@ -772,14 +788,5 @@ class PinsTest {
         assertCandidates(Pins.ofAll(shapes, kson("circel")), branches = everyBranch)
         assertCandidates(Pins.ofAll(shapes, kson("[1, 2]")), branches = everyBranch)
         assertCandidates(Pins.ofAll(shapes, kson("%kind\n  circel\n%%")), branches = everyBranch)
-    }
-
-    @Test
-    fun aBranchThatDidNotCompilePinsNothingAndStaysACandidate() {
-        val circle = shapes.first()
-
-        assertCandidates(Pins.ofAll(listOf(null, circle), kson("kind: square")), branches = listOf(0))
-        assertPinned(Pins.ofAll(listOf(null, circle), kson("kind: circle")), branches = listOf(1))
-        assertCandidates(Pins.ofAll(listOf(null, null), kson("kind: circle")), branches = listOf(0, 1))
     }
 }
