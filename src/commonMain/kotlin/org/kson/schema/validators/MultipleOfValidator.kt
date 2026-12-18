@@ -1,14 +1,17 @@
 package org.kson.schema.validators
 
+import org.kson.value.KsonValue
 import org.kson.value.KsonNumber
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.schema.JsonNumberValidator
+import org.kson.schema.JsonSchemaValidator
+import org.kson.schema.ValidationContext
 import kotlin.math.abs
 import kotlin.math.max
 
-internal class MultipleOfValidator(private val multipleOf: Double) : JsonNumberValidator() {
-    override fun validateNumber(node: KsonNumber, messageSink: MessageSink) {
+internal class MultipleOfValidator(private val multipleOf: Double) : JsonSchemaValidator {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
+        val node = ksonValue as? KsonNumber ?: return
         val number = node.value.asDouble
         if (multipleOf != 0.0) {
             val remainder = number % multipleOf

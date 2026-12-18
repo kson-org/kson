@@ -1,13 +1,18 @@
 package org.kson.schema.validators
 
+import org.kson.CoreCompileConfig
+import org.kson.KsonCore
 import org.kson.schema.JsonSchemaTest
 import org.kson.parser.messages.MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED
 import org.kson.parser.messages.MessageType.SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH
 import org.kson.parser.messages.MessageType.SCHEMA_OBJECT_OR_BOOLEAN
 import org.kson.parser.messages.MessageType.SCHEMA_REF_RESOLUTION_FAILED
+import org.kson.parser.messages.MessageType.SCHEMA_VALUE_TOO_LARGE
 import org.kson.parser.messages.MessageType.SCHEMA_VALUE_TYPE_MISMATCH
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 class AdditionalPropertiesValidatorTest : JsonSchemaTest {
     @Test
@@ -563,5 +568,43 @@ class AdditionalPropertiesValidatorTest : JsonSchemaTest {
             """,
             true
         )
+    }
+
+    @Test
+    fun testPropertiesThenPatternPropertiesThenAdditionalPropertiesReportInThatOrder() {
+        val errors = assertKsonSchemaErrors(
+            """
+                extra: 1
+                pattern_b: 2
+                named: 3
+                pattern_a: 4
+            """.trimIndent(),
+            """
+                additionalProperties: { type: boolean }
+                patternProperties: { '^pattern_': { type: string }, '_a$': { maximum: 0 } }
+                properties: { named: { type: string } }
+            """.trimIndent(),
+            listOf(
+                SCHEMA_VALUE_TYPE_MISMATCH,
+                SCHEMA_VALUE_TYPE_MISMATCH,
+                SCHEMA_VALUE_TYPE_MISMATCH,
+                SCHEMA_VALUE_TOO_LARGE,
+                SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH,
+                SCHEMA_VALUE_TYPE_MISMATCH
+            )
+        )
+        assertEquals(listOf(2, 1, 3, 3, 0, 0), errors.map { it.location.start.line })
+    }
+
+    @Test
+    fun testAPropertyMatchedByAnEntryThatIsNoSchemaIsNotAdditional() {
+        val parsed = KsonCore.parseSchema(
+            "{ properties: { named: 42 }, patternProperties: { '^p': 43 }, additionalProperties: false }"
+        )
+        val schema = assertNotNull(parsed.jsonSchema)
+        val messages = KsonCore.parseToAst("{ named: 1, p: 2, other: 3 }", CoreCompileConfig(schemaJson = schema)).messages
+        assertEquals(listOf(SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED), messages.map { it.message.type })
+        val message = messages.single().message.toString()
+        listOf("other", "named", "^p").forEach { assertContains(message, it) }
     }
 }

@@ -93,4 +93,24 @@ class ItemsValidatorTest : JsonSchemaTest {
             true
         )
     }
+
+    @Test
+    fun testLeadingItemsReportBeforeTheItemsAfterThem() {
+        val errors = assertKsonSchemaErrors(
+            "[1, 2, 3, x]",
+            "{ additionalItems: { type: string }, items: [{ type: string }, { type: string }] }",
+            listOf(SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_VALUE_TYPE_MISMATCH)
+        )
+        assertEquals(listOf(1, 4, 7), errors.map { it.location.start.column })
+    }
+
+    @Test
+    fun testAdditionalItemsBesideASingleItemsSchemaAppliesToNothing() {
+        assertKsonEnforcesSchema("[1, 2]", "{ items: { type: number }, additionalItems: false }", true)
+    }
+
+    @Test
+    fun testAdditionalItemsWithoutItemsIsNotRead() {
+        assertKsonEnforcesSchema("[1, 2]", "{ additionalItems: 42 }", true)
+    }
 }

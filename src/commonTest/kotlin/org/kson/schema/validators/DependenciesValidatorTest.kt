@@ -87,4 +87,15 @@ class DependenciesValidatorTest: JsonSchemaTest {
         assertContains(errorMessages[0].message.toString(), "postOfficeBox")
         assertContains(errorMessages[0].message.toString(), "streetAddress")
     }
+
+    @Test
+    fun testSchemaDependenciesReportBeforeArrayDependencies() {
+        val errors = assertKsonSchemaErrors(
+            "{ a: 1, b: 2 }",
+            "{ dependencies: { a: [x], b: { required: [y] } } }",
+            listOf(SCHEMA_DEPENDENCIES_SCHEMA_ERROR, SCHEMA_MISSING_REQUIRED_DEPENDENCIES)
+        )
+        assertContains(errors[0].message.toString(), "'b'")
+        assertContains(errors[1].message.toString(), "'a'")
+    }
 }
