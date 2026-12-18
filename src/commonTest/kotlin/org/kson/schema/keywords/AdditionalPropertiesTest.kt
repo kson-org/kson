@@ -545,7 +545,7 @@ class AdditionalPropertiesTest : JsonSchemaTest {
 
     @Test
     fun testCombinatorBesideAKeywordThatConstrainsNothingIsStillNamed() {
-        // a keyword holding what is not a schema is not given, so the `oneOf` is still the only keyword of its schema
+        // a keyword holding what is not a schema is dropped, so the `oneOf` is still the only keyword of its schema
         val errorTypes = mapOf(
             "42" to SCHEMA_OBJECT_OR_BOOLEAN,
             $$"""{"$ref": "#/nope"}""" to SCHEMA_REF_RESOLUTION_FAILED

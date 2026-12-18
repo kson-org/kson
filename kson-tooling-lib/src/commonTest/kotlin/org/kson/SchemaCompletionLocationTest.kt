@@ -727,6 +727,140 @@ class SchemaCompletionLocationTest {
     }
 
     @Test
+    fun testArrayItemCompletionsForNewItemInBracketList() {
+        // Between a `[ ]` list's brackets and past its last item, the caret is writing a new item
+        val schema = """
+            {
+                type: object
+                properties: {
+                    tags: {
+                        type: array
+                        items: { enum: ["red", "green", "blue"] }
+                    }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "tags: [<caret>]", setOf("red", "green", "blue"))
+        assertCompletionLabels(schema, "tags: [red, <caret>]", setOf("red", "green", "blue"))
+        assertCompletionLabels(schema, "tags: [red <caret> ]", setOf("red", "green", "blue"))
+    }
+
+    @Test
+    fun testArrayItemCompletionsAfterAQuotedItemWaitForASpaceOrComma() {
+        // A caret touching the close quote is still on that item, which is finished, so nothing is offered
+        val schema = """
+            {
+                type: object
+                properties: {
+                    tags: {
+                        type: array
+                        items: { enum: ["red", "green", "blue"] }
+                    }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "tags: ['red'<caret>]", emptySet())
+        assertCompletionLabels(schema, "tags: ['red' <caret>]", setOf("red", "green", "blue"))
+        assertCompletionLabels(schema, "tags: ['red',<caret>]", setOf("red", "green", "blue"))
+    }
+
+    @Test
+    fun testArrayItemCompletionsForNewItemInBracketListFollowTheTupleByIndex() {
+        // The new item's index picks its tuple schema
+        val schema = """
+            {
+                type: object
+                properties: {
+                    pair: {
+                        type: array
+                        items: [ { enum: ["x1"] }, { enum: ["y1"] } ]
+                    }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "pair: [<caret>]", setOf("x1"))
+        assertCompletionLabels(schema, "pair: [x1, <caret>]", setOf("y1"))
+    }
+
+    @Test
+    fun testArrayItemCompletionsAtAnEmptyDashInBracketListFollowTheInnerList() {
+        // `[- red]` is `[[red]]`: a value typed after the dash goes in a list of its own
+        val schema = """
+            {
+                type: object
+                properties: {
+                    tags: { type: array, items: { enum: ["red", "green"] } }
+                    grid: { type: array, items: { type: array, items: { enum: ["x1", "x2"] } } }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "tags: [- <caret>]", emptySet())
+        assertCompletionLabels(schema, "tags: [red, - <caret>]", emptySet())
+        assertCompletionLabels(schema, "grid: [- <caret>]", setOf("x1", "x2"))
+        assertCompletionLabels(schema, "grid: [- <caret> ]", setOf("x1", "x2"))
+    }
+
+    @Test
+    fun testNoArrayItemCompletionsWhereABracketListItemWouldNotBeNew() {
+        // Before an existing item, or in a list without brackets, a value typed at the caret wouldn't be a new
+        // item at the end (or wouldn't parse), so nothing is offered
+        val schema = """
+            {
+                type: object
+                properties: {
+                    tags: {
+                        type: array
+                        items: { enum: ["red", "green", "blue"] }
+                    }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "tags: [<caret> red]", emptySet())
+        assertCompletionLabels(schema, "tags: [red, <caret> blue]", emptySet())
+        assertCompletionLabels(schema, "tags:\n  - <caret> red", emptySet())
+        assertCompletionLabels(schema, "tags: < <caret> >", emptySet())
+        assertCompletionLabels(schema, "tags: <caret>[]", emptySet())
+    }
+
+    @Test
+    fun testNoCompletionsAfterAnObjectWithoutBracesInBracketList() {
+        // A key typed after `kind: x` would join that object, not start a new item
+        val schema = """
+            {
+                type: object
+                properties: {
+                    objs: {
+                        type: array
+                        items: { type: object, properties: { kind: { type: string }, alpha: { type: string } } }
+                    }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "objs: [kind: x <caret>]", emptySet())
+    }
+
+    @Test
+    fun testNoKeyCompletionsInsideAListWhereTheSchemaWantsAnObject() {
+        // `obj` is an object, so its list has no item schema to offer from
+        val schema = """
+            {
+                type: object
+                properties: {
+                    obj: { type: object, properties: { kind: { type: string } } }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "obj: [<caret>]", emptySet())
+    }
+
+    @Test
     fun testEnumCompletionsForPropertyWithinArrayItems() {
         // Create a schema with an array of objects containing enum properties
         // Similar to the todos array in the hardcoded schema
@@ -1836,6 +1970,107 @@ class SchemaCompletionLocationTest {
         // Should NOT include properties that are already filled
         assertTrue("name" !in labels, "Should NOT include 'name' (already filled)")
         assertTrue("email" !in labels, "Should NOT include 'email' (already filled)")
+    }
+
+    private val nameAgeEmailSchema = """
+        { type: object, properties: { name: { type: string }, age: { type: number }, email: { type: string } } }
+    """
+
+    @Test
+    fun testCompletionsAtAKeyIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "na<caret>me: x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsBeforeAKeyIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "<caret>name: x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsAtAQuotedKeyIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "'na<caret>me': x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsAtAKeysCloseQuoteIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "'name<caret>': x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsBetweenAKeyAndItsColonIncludeThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "name<caret>: x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsAtAKeyWithNoValueLeaveOutItsDuplicate() {
+        assertCompletionLabels(nameAgeEmailSchema, "{name: x, name<caret>}", setOf("age", "email"))
+        assertCompletionLabels(nameAgeEmailSchema, "{name: x, 'name<caret>'}", setOf("age", "email"))
+    }
+
+    @Test
+    fun testCompletionsAtEitherOfTwoDuplicateKeysLeaveOutThatKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "{na<caret>me: x, name: y}", setOf("age", "email"))
+        assertCompletionLabels(nameAgeEmailSchema, "{name: x, na<caret>me: y}", setOf("age", "email"))
+        assertCompletionLabels(nameAgeEmailSchema, "{name: x, 'na<caret>me': y}", setOf("age", "email"))
+    }
+
+    @Test
+    fun testNoCompletionsPastAKeysCloseQuote() {
+        // A pick here would be added after the key, not replace it
+        assertCompletionLabels(nameAgeEmailSchema, "'name'<caret>: x\nage: 1", emptySet())
+        assertCompletionLabels(nameAgeEmailSchema, "{'na'<caret>}", emptySet())
+    }
+
+    @Test
+    fun testCompletionsBetweenAHalfTypedKeyAndItsColonOfferTheKeys() {
+        assertCompletionLabels(nameAgeEmailSchema, "na<caret>: x\nage: 1", setOf("name", "email"))
+    }
+
+    @Test
+    fun testCompletionsAfterAColonOfferTheValues() {
+        val schema = "{ type: object, properties: { name: { enum: ['John', 'Jane'] }, age: { type: number } } }"
+        assertCompletionLabels(schema, "name:<caret> John", setOf("John", "Jane"))
+    }
+
+    @Test
+    fun testCompletionsAtADroppedKeyOfferEveryKey() {
+        assertCompletionLabels(nameAgeEmailSchema, "{ na<caret>me }", setOf("name", "age", "email"))
+    }
+
+    /** Either `kind: a` with `alpha`, or `kind: b` with `beta`, and no other keys */
+    private val strictOneOfSchema = """
+        {
+            oneOf: [
+                {
+                    properties: { kind: { const: a }, alpha: { type: number } }
+                    additionalProperties: false
+                }
+                {
+                    properties: { kind: { const: b }, beta: { type: number } }
+                    additionalProperties: false
+                }
+            ]
+        }
+    """
+
+    @Test
+    fun testAKeyBeingTypedDoesNotRuleOutABranch() {
+        // Neither branch allows `alp` or `beta` with `kind: a`, but the key at the caret is still being typed
+        assertCompletionLabels(strictOneOfSchema, "{al<caret>p: 1, kind: a}", setOf("alpha"))
+        assertCompletionLabels(strictOneOfSchema, "{'al<caret>p': 1, kind: a}", setOf("alpha"))
+        assertCompletionLabels(strictOneOfSchema, "{be<caret>ta: 1, kind: a}", setOf("alpha"))
+    }
+
+    @Test
+    fun testAKeyBeingTypedCanBecomeAKeyOfAnotherBranch() {
+        // Without a `kind`, replacing `alpha` with `beta` fits the other branch
+        assertCompletionLabels(strictOneOfSchema, "{al<caret>pha: 1}", setOf("kind", "alpha", "beta"))
+    }
+
+    @Test
+    fun testAKeyAwayFromTheCaretStillRulesOutABranch() {
+        assertCompletionLabels(strictOneOfSchema, "{alpha: 1, <caret> }", setOf("kind"))
+        assertCompletionLabels(strictOneOfSchema, "{alp: 1, kind: a, <caret> }", emptySet())
     }
 
     @Test

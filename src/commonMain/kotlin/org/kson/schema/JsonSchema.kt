@@ -86,7 +86,7 @@ internal class JsonObjectSchema(
     while (pending.isNotEmpty()) {
       val (schema, followedTargets) = pending.removeFirst()
       sources.add(schema)
-      val target = schema.ref?.chainEnd()
+      val target = schema.ref?.resolvedSchema()
       if (target is JsonObjectSchema && followedTargets.none { it === target }) {
         pending.add(target to followedTargets + target)
       }
@@ -131,7 +131,7 @@ internal class JsonObjectSchema(
     when (keyword) {
       is Const -> setOf(keyword.value)
       is Enum -> keyword.values.toSet()
-      is Ref -> (keyword.chainEnd() as? JsonObjectSchema)?.pinnedValues()
+      is Ref -> (keyword.resolvedSchema() as? JsonObjectSchema)?.pinnedValues()
       else -> null
     }
   }.reduceOrNull { pinned, next -> pinned intersect next }

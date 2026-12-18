@@ -43,7 +43,7 @@ class RefTest : JsonSchemaTest {
                 definitions: { a: { '$ref': '#/definitions/b' }, b: { type: string } }
             """.trimIndent()
         )
-        assertSame(root.definition("b"), root.refOfProperty("p").chainEnd())
+        assertSame(root.definition("b"), root.refOfProperty("p").resolvedSchema())
     }
 
     @Test
@@ -54,12 +54,12 @@ class RefTest : JsonSchemaTest {
                 definitions: { a: { '$ref': '#/definitions/b' }, b: { '$ref': '#/definitions/a' } }
             """.trimIndent()
         )
-        assertNull(root.refOfProperty("p").chainEnd())
+        assertNull(root.refOfProperty("p").resolvedSchema())
     }
 
     @Test
     fun aChainWhoseRefNamesNothingHasNoEnd() {
-        assertNull(rootOf(propertyRefToARefThatNamesNothing).refOfProperty("p").chainEnd())
+        assertNull(rootOf(propertyRefToARefThatNamesNothing).refOfProperty("p").resolvedSchema())
     }
 
     @Test

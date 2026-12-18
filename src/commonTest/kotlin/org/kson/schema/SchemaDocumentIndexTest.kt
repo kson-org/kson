@@ -905,7 +905,7 @@ class SchemaDocumentIndexTest {
         )))
         val root = assertIs<JsonObjectSchema>(schemaDocumentIndex.rootSchema)
         fun refChainEndOf(property: String): JsonSchema? =
-            assertIs<JsonObjectSchema>(root.propertySchema(property)).ref?.chainEnd()
+            assertIs<JsonObjectSchema>(root.propertySchema(property)).ref?.resolvedSchema()
 
         val a = root.keyword<Defs>()?.byName?.get("a")
         assertIs<JsonObjectSchema>(a)
