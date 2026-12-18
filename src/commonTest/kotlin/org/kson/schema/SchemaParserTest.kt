@@ -1,14 +1,21 @@
 package org.kson.schema
 
+import org.kson.schema.keywords.Annotation
+import org.kson.schema.keywords.Comment
+import org.kson.schema.keywords.Default
+import org.kson.schema.keywords.Defs
+import org.kson.schema.keywords.Description
+import org.kson.schema.keywords.PrefixItems
+import org.kson.schema.keywords.Title
+import org.kson.schema.keywords.Type
+import org.kson.schema.keywords.toDisplayString
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
-import org.kson.schema.validators.PrefixItemsValidator
 import kotlin.test.*
 import org.kson.CoreCompileConfig
 import org.kson.KsonCore
-import org.kson.value.KsonObject
 
 class SchemaParserTest : JsonSchemaTest {
 
@@ -126,7 +133,13 @@ class SchemaParserTest : JsonSchemaTest {
     @Test
     fun testParseSchemaWithComment() {
         val schema = assertValidObjectSchema($$"""'$comment': 'A comment on this schema'""")
-        assertEquals("A comment on this schema", schema.comment)
+        assertEquals("A comment on this schema", schema.keyword<Comment>()?.value)
+    }
+
+    @Test
+    fun testParseSchemaWithCommentReadsNoAnnotation() {
+        val schema = assertValidObjectSchema($$"""'$comment': 'A comment on this schema'""")
+        assertEquals(emptyList(), schema.keywords.filterIsInstance<Annotation>())
     }
 
     @Test
@@ -139,7 +152,7 @@ class SchemaParserTest : JsonSchemaTest {
             |type: object
             """.trimMargin()
         )
-        assertEquals("A **rich** comment on this schema.", schema.comment)
+        assertEquals("A **rich** comment on this schema.", schema.keyword<Comment>()?.value)
     }
 
     @Test
@@ -703,12 +716,11 @@ class SchemaParserTest : JsonSchemaTest {
 
     @Test
     fun testASchemaHoldsTheErrorsOfItsSubschemasInReadingOrder() {
-        val rootValue = assertIs<KsonObject>(assertNotNull(KsonCore.parseToAst("""
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst("""
             properties: { a: 42, b: { type: 6 } }
             anyOf: [43]
-        """.trimIndent()).ksonValue))
-        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(rootValue))
-        val root = schemaDocumentIndex.rootSchema
+        """.trimIndent()).ksonValue)))
+        val root = assertIs<JsonObjectSchema>(schemaDocumentIndex.rootSchema)
 
         assertEquals(
             listOf(
@@ -718,8 +730,7 @@ class SchemaParserTest : JsonSchemaTest {
             ),
             root.errors.map { it.message.type }
         )
-        val propertyValues = assertIs<KsonObject>(rootValue.propertyLookup.getValue("properties")).propertyLookup
-        val b = schemaDocumentIndex.schemaOf(propertyValues.getValue("b"))
+        val b = root.propertySchema("b")
         assertEquals(listOf(MessageType.SCHEMA_TYPE_TYPE_ERROR), b.errors.map { it.message.type })
     }
 
@@ -831,7 +842,7 @@ class SchemaParserTest : JsonSchemaTest {
         for (notASchema in notSchemas.keys) {
             val besideATuple =
                 assertNotNull(KsonCore.parseSchema("items: [true]\nadditionalItems: $notASchema").jsonSchema)
-            assertIs<PrefixItemsValidator>(besideATuple.keywords.single(), notASchema)
+            assertIs<PrefixItems>(besideATuple.keywords.single(), notASchema)
         }
     }
 
@@ -845,16 +856,13 @@ class SchemaParserTest : JsonSchemaTest {
 
     @Test
     fun testAMalformedValueAndARefThatNamesNothingAreNotSchemas() {
-        val rootValue = assertIs<KsonObject>(assertNotNull(KsonCore.parseToAst($$"""
-            definitions: { malformed: 42, unresolved: { '$ref': '#/nope' } }
-        """.trimIndent()).ksonValue))
-        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(rootValue))
-        val definitions = assertIs<KsonObject>(rootValue.propertyLookup.getValue("definitions")).propertyLookup
-        fun subschemaOf(name: String) = schemaDocumentIndex.schemaOf(definitions.getValue(name))
+        val root = assertIs<JsonObjectSchema>(SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst($$"""
+            properties: { malformed: 42, unresolved: { '$ref': '#/nope' } }
+        """.trimIndent()).ksonValue))).rootSchema)
 
-        val malformed = assertIs<NotASchema.Unreadable>(subschemaOf("malformed"))
+        val malformed = assertIs<NotASchema.Unreadable>(root.propertySchema("malformed"))
         assertEquals(listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN), malformed.errors.map { it.message.type })
-        val unresolved = assertIs<NotASchema.DanglingRef>(subschemaOf("unresolved"))
+        val unresolved = assertIs<NotASchema.DanglingRef>(root.propertySchema("unresolved"))
         assertEquals("#/nope", unresolved.ref.value)
         assertEquals(listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED), unresolved.errors.map { it.message.type })
     }
@@ -892,6 +900,27 @@ class SchemaParserTest : JsonSchemaTest {
         assertEquals(emptyList(), underAKeywordDraft7DoesNotKnow.messages)
         val underDefinitions = KsonCore.parseSchema("definitions: { a: { type: 5 } }")
         assertEquals(listOf(MessageType.SCHEMA_TYPE_TYPE_ERROR), underDefinitions.messages.map { it.message.type })
+    }
+
+    @Test
+    fun testTypeAnnotationsAndDefinitionsAreKeywords() {
+        val root = assertIs<JsonObjectSchema>(SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst($$"""
+            title: 'a title'
+            description: 'a description'
+            '$comment': 'a comment'
+            default: 7
+            definitions: { d: { title: defined } }
+            type: [integer, string]
+            minimum: 3
+        """.trimIndent()).ksonValue))).rootSchema)
+
+        assertEquals("a title", root.keyword<Title>()?.value)
+        assertEquals("a description", root.keyword<Description>()?.value)
+        assertEquals("a comment", root.keyword<Comment>()?.value)
+        assertEquals("7", root.keyword<Default>()?.value?.toDisplayString())
+        assertEquals(listOf("integer", "string"), root.keyword<Type>()?.allowedTypes)
+        val defined = assertNotNull(root.keyword<Defs>()).byName.getValue("d")
+        assertEquals("defined", assertIs<JsonObjectSchema>(defined).title)
     }
 
     @Test
