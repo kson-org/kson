@@ -7,8 +7,8 @@ import org.kson.schema.ValidationContext
 import org.kson.schema.JsonSchema
 
 /**
- * The `dependentSchemas` keyword: an object that has a property named in [byProperty] must also be valid by the schema
- * under that name.
+ * The `dependentSchemas` keyword: an object that has a property named in [byProperty] must also be valid against the
+ * schema under that name.
  */
 internal class DependentSchemas(val byProperty: Map<String, JsonSchema>) : Applicator {
 

@@ -10,7 +10,7 @@ import org.kson.validation.ValidationMode
 
 /**
  * The `if` keyword with the `then` and `else` beside it, which have no effect without it: [then] applies to an
- * instance that is valid by [condition], and [else] to one that is not.  [condition] itself constrains nothing.
+ * instance that is valid against [condition], and [else] to one that is not.  [condition] itself constrains nothing.
  */
 class If internal constructor(val condition: JsonSchema, val then: JsonSchema?, val `else`: JsonSchema?) : Applicator {
 

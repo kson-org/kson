@@ -6,7 +6,7 @@ import org.kson.schema.ValidationContext
 import org.kson.schema.JsonSchema
 
 /**
- * The `propertyNames` keyword: the name of every property of an object must be valid by [schema].
+ * The `propertyNames` keyword: the name of every property of an object must be valid against [schema].
  */
 internal class PropertyNames(val schema: JsonSchema) : Applicator {
 

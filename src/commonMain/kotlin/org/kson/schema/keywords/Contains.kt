@@ -9,7 +9,7 @@ import org.kson.schema.JsonSchema
 import org.kson.validation.ValidationMode
 
 /**
- * The `contains` keyword: at least one item of an array must be valid by [schema].
+ * The `contains` keyword: at least one item of an array must be valid against [schema].
  */
 internal class Contains(val schema: JsonSchema) : Applicator {
 
