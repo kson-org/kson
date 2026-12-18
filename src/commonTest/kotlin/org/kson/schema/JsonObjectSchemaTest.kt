@@ -38,6 +38,6 @@ class JsonObjectSchemaTest {
 
     @Test
     fun noSchemaOfTheDraft7MetaSchemaHasTwoKeywordsOfOneClass() {
-        SchemaDocumentIndex(SchemaDocument(KsonDraft7MetaSchema.schemaValue)).assertNoRepeatedKeywordClasses()
+        SchemaDocumentIndex(SchemaDocument(KsonDraft7MetaSchema.value)).assertNoRepeatedKeywordClasses()
     }
 }

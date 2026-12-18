@@ -238,5 +238,5 @@ internal data object KsonDraft7MetaSchema {
           .
         default: true
     """
-    val schemaValue = KsonCore.parseToAst(SOURCE).ksonValue!!
+    val value = KsonCore.parseToAst(SOURCE).ksonValue!!
 }
