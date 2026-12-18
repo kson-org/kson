@@ -7,6 +7,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
 import org.kson.schema.keywords.*
+import org.kson.schema.keywords.Annotation
 import org.kson.schema.keywords.Enum
 import org.kson.validation.SourceContext
 import org.kson.validation.Validator
@@ -146,7 +147,13 @@ internal class JsonObjectSchema(
 
   /** Validates [ksonValue], which is a property's value when [context] names the property */
   internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) =
-    keywords.forEach { it.validate(ksonValue, messageSink, context) }
+    keywords.forEach {
+      when (it) {
+        is Assertion -> it.validate(ksonValue, messageSink, context)
+        is Applicator -> it.validate(ksonValue, messageSink, context)
+        is Annotation, is ReservedLocation -> Unit
+      }
+    }
 }
 
 /**
