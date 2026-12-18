@@ -2,10 +2,7 @@
 # clone on Windows does not turn into CRLF churn across the whole tree.
 
 # LF in the repository and in the working tree, on every platform.
-#
-# `text=auto` (rather than a bare `text`) keeps Git's binary detection in play, which matters
-# here: a few Kotlin test sources embed NUL bytes deliberately and must be left byte-for-byte
-# alone -- see src/commonTest/kotlin/org/kson/parser/LexerTest.kt.
+# With `auto`, Git detects binary files and leaves them untouched.
 * text=auto eol=lf
 
 # ...except the Windows wrappers. cmd.exe wants CRLF.
