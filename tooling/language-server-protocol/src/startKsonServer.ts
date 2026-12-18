@@ -1,5 +1,6 @@
 import {
     Connection,
+    DocumentUri,
     InitializeResult,
     TextDocumentSyncKind,
     ServerCapabilities,
@@ -139,6 +140,8 @@ export function startKsonServer(
 
         // Setup document handling and connect services
         documentManager.listen(connection);
+        // Clients such as Claude Code send no watched-file changes, so a save is the only sign a schema changed
+        documentManager.onDidSave(({document}) => reloadSchemasAffectedBy([document.uri]));
         textDocumentService.connect(connection);
 
         const capabilities: ServerCapabilities = {
@@ -263,18 +266,17 @@ export function startKsonServer(
         }
     });
 
-    // Handle changes to watched files
-    connection.onDidChangeWatchedFiles((params) => {
+    function reloadSchemasAffectedBy(changedUris: DocumentUri[]): void {
         const schemaProvider = documentManager.getSchemaProvider();
         let schemaChanged = false;
 
-        for (const change of params.changes) {
+        for (const uri of changedUris) {
             // Check if schema configuration file or any schema file changed
-            if (change.uri.endsWith(SCHEMA_CONFIG_FILENAME)) {
+            if (uri.endsWith(SCHEMA_CONFIG_FILENAME)) {
                 logger.info('Schema configuration file changed, reloading...');
                 documentManager.reloadSchemaConfiguration();
                 schemaChanged = true;
-            } else if (schemaProvider.isSchemaFile(change.uri)) {
+            } else if (schemaProvider.isSchemaFile(uri)) {
                 logger.info('Schema file changed, reloading schemas...');
                 schemaChanged = true;
             }
@@ -283,7 +285,9 @@ export function startKsonServer(
         if (schemaChanged) {
             notifySchemaChange(connection, documentManager);
         }
-    });
+    }
+
+    connection.onDidChangeWatchedFiles(({changes}) => reloadSchemasAffectedBy(changes.map(change => change.uri)));
 
     // Handle configuration changes. Per LSP, the push model sends the full
     // settings object, so our slice arrives at `change.settings.<distributionId>`.

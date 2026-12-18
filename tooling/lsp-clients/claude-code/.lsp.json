@@ -1,0 +1,9 @@
+{
+  "kson": {
+    "command": "node",
+    "args": ["${CLAUDE_PLUGIN_ROOT}/dist/kson-language-server.cjs", "--stdio"],
+    "extensionToLanguage": {
+      ".kson": "kson"
+    }
+  }
+}
