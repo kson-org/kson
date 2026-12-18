@@ -207,7 +207,7 @@ ${
                     "    fun ${it.testName}() {\n" +
                     "        assertParseResult(\n" + "            " +
                     "${ResultEnumData.className}.${it.parsingRequirement()},\n" +
-                    "            \"\"\"" + it.testSource + "\"\"\"\n" +
+                    "            \"\"\"" + escapeControlCharacters(it.testSource) + "\"\"\"\n" +
                     "        )\n" +
                     "    }"
 
@@ -265,6 +265,21 @@ private fun assertParseResult(
     }
 }
 """
+}
+
+/**
+ * Return [source] with each control character other than `\n` written as a string template, for use in a raw
+ * string literal with no interpolation prefix.
+ */
+internal fun escapeControlCharacters(source: String) = buildString {
+    for (char in source) {
+        if (char.isISOControl() && char != '\n') {
+            val hexCode = "%04X".format(char.code)
+            append($$"""${'\u$$hexCode'}""")
+        } else {
+            append(char)
+        }
+    }
 }
 
 /**

@@ -205,6 +205,19 @@ class JsonTestSuiteGeneratorTest {
         assertEquals("$$$", interpolationPrefixFor($$$"""costs $$this or $${it}"""))
     }
 
+    @Test
+    fun controlCharactersAreWrittenAsTemplates() {
+        assertEquals(
+            $$"""[${'\u0000'}${'\u0009'}${'\u007F'}]""",
+            escapeControlCharacters("[\u0000\t\u007F]")
+        )
+    }
+
+    @Test
+    fun newlinesAreLeftLiteral() {
+        assertEquals("[\n]", escapeControlCharacters("[\n]"))
+    }
+
     /**
      * Generates tests from a suite in which both drafts have the tests `shared::group::test`,
      * `optional/extra::group::test` and `external::group::test` (whose case has an external schema), only Draft 7 has
