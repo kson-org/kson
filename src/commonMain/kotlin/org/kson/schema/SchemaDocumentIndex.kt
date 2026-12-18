@@ -289,6 +289,8 @@ class SchemaDocumentIndex(
 /** The JSON Pointer tokens from [from] to [target] inside it, or null when [target] is not inside [from] */
 private fun pathTo(target: KsonValue, from: KsonValue): List<ReferenceToken>? = when {
     from === target -> emptyList()
+    // a value is located inside its parent, so the search skips any value that does not contain the target
+    target.location !in from.location -> null
     from is KsonObject -> from.propertyLookup.firstNotNullOfOrNull { (key, value) ->
         pathTo(target, value)?.let { listOf(ReferenceToken(key)) + it }
     }

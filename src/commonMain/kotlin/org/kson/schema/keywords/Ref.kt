@@ -19,33 +19,34 @@ class Ref internal constructor(
     private val reference: KsonString,
     private val target: Lazy<Subschema>
 ) : Applicator {
-    // the whole chain is followed at once: following it hop by hop would never notice a cycle
-    private val chain: RefChainEnd by lazy { followRefs(target.value) }
+    private val chainEnd: RefChainEnd by lazy { followRefs(target.value) }
 
     /** The schema at the end of the chain of `$ref`s this one starts, or null when the chain reaches none */
-    internal fun chainEnd(): JsonSchema? = (chain as? RefChainEnd.Reached)?.subschema as? JsonSchema
+    internal fun resolvedSchema(): JsonSchema? = (chainEnd as? RefChainEnd.Reached)?.subschema as? JsonSchema
 
     /**
      * A short name for the referenced schema: its `title`, else the last JSON Pointer token of
      * [reference] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
      */
-    internal fun refShortName(): String? = (chainEnd() as? JsonObjectSchema)?.title ?: pointerTail(reference.value)
+    internal fun refShortName(): String? =
+        (resolvedSchema() as? JsonObjectSchema)?.title ?: pointerTail(reference.value)
 
     /** Validates [ksonValue] against the schema this `$ref` leads to, or reports why it leads to none */
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
-        when (val chain = chain) {
-            is RefChainEnd.Reached -> when (val end = chain.subschema) {
+        when (val chainEnd = chainEnd) {
+            is RefChainEnd.Reached -> when (val end = chainEnd.subschema) {
                 is JsonSchema -> end.validate(ksonValue, messageSink, context.sourceContext)
                 is NotASchema -> end.errors.forEach { messageSink.error(it.location, it.message) }
             }
             is RefChainEnd.Cycle ->
-                messageSink.error(chain.reference.location, SCHEMA_REF_CYCLE.create(chain.reference.value))
+                messageSink.error(chainEnd.reference.location, SCHEMA_REF_CYCLE.create(chainEnd.reference.value))
         }
     }
 
     /**
      * Follows the `$ref` of [subschema] to its target, the target's `$ref` to its own target, and so on.  The chain
      * ends at a subschema without a `$ref` to follow, or at a `$ref` that leads back to a schema in the chain.
+     * The whole chain is followed to its end, since following only one `$ref` at a time would never notice a cycle.
      */
     private fun followRefs(subschema: Subschema): RefChainEnd {
         val followed = mutableListOf<Subschema>()

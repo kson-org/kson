@@ -7,6 +7,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
 import org.kson.schema.keywords.*
+import org.kson.schema.keywords.Annotation
 import org.kson.schema.keywords.Enum
 import org.kson.validation.SourceContext
 import org.kson.validation.Validator
@@ -86,7 +87,7 @@ internal class JsonObjectSchema(
     while (pending.isNotEmpty()) {
       val (schema, followedTargets) = pending.removeFirst()
       sources.add(schema)
-      val target = schema.ref?.chainEnd()
+      val target = schema.ref?.resolvedSchema()
       if (target is JsonObjectSchema && followedTargets.none { it === target }) {
         pending.add(target to followedTargets + target)
       }
@@ -131,7 +132,7 @@ internal class JsonObjectSchema(
     when (keyword) {
       is Const -> setOf(keyword.value)
       is Enum -> keyword.values.toSet()
-      is Ref -> (keyword.chainEnd() as? JsonObjectSchema)?.pinnedValues()
+      is Ref -> (keyword.resolvedSchema() as? JsonObjectSchema)?.pinnedValues()
       else -> null
     }
   }.reduceOrNull { pinned, next -> pinned intersect next }
@@ -146,7 +147,13 @@ internal class JsonObjectSchema(
 
   /** Validates [ksonValue], which is a property's value when [context] names the property */
   internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) =
-    keywords.forEach { it.validate(ksonValue, messageSink, context) }
+    keywords.forEach {
+      when (it) {
+        is Assertion -> it.validate(ksonValue, messageSink, context)
+        is Applicator -> it.validate(ksonValue, messageSink, context)
+        is Annotation, is ReservedLocation -> Unit
+      }
+    }
 }
 
 /**

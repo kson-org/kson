@@ -8,7 +8,7 @@ import org.kson.schema.ValidationContext
 import org.kson.schema.descriptionWithDefault
 
 /**
- * The `anyOf` keyword: the instance must be valid by at least one of its [branches].
+ * The `anyOf` keyword: the instance must be valid against at least one of its [branches].
  */
 class AnyOf internal constructor(val branches: List<JsonSchema>) : Applicator {
 

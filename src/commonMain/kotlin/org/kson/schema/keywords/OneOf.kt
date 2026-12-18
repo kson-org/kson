@@ -10,7 +10,7 @@ import org.kson.schema.descriptionWithDefault
 import org.kson.validation.ValidationMode
 
 /**
- * The `oneOf` keyword: the instance must be valid by exactly one of its [branches].
+ * The `oneOf` keyword: the instance must be valid against exactly one of its [branches].
  */
 class OneOf internal constructor(val branches: List<JsonSchema>) : Applicator {
 
