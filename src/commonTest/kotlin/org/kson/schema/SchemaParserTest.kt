@@ -1,10 +1,20 @@
 package org.kson.schema
 
+import org.kson.schema.keywords.Annotation
+import org.kson.schema.keywords.Comment
+import org.kson.schema.keywords.Default
+import org.kson.schema.keywords.Defs
+import org.kson.schema.keywords.Description
+import org.kson.schema.keywords.PrefixItems
+import org.kson.schema.keywords.Title
+import org.kson.schema.keywords.Type
+import org.kson.schema.keywords.toDisplayString
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
 import kotlin.test.*
+import org.kson.CoreCompileConfig
 import org.kson.KsonCore
 
 class SchemaParserTest : JsonSchemaTest {
@@ -123,7 +133,13 @@ class SchemaParserTest : JsonSchemaTest {
     @Test
     fun testParseSchemaWithComment() {
         val schema = assertValidObjectSchema($$"""'$comment': 'A comment on this schema'""")
-        assertEquals("A comment on this schema", schema.comment)
+        assertEquals("A comment on this schema", schema.keyword<Comment>()?.value)
+    }
+
+    @Test
+    fun testParseSchemaWithCommentReadsNoAnnotation() {
+        val schema = assertValidObjectSchema($$"""'$comment': 'A comment on this schema'""")
+        assertEquals(emptyList(), schema.keywords.filterIsInstance<Annotation>())
     }
 
     @Test
@@ -136,7 +152,7 @@ class SchemaParserTest : JsonSchemaTest {
             |type: object
             """.trimMargin()
         )
-        assertEquals("A **rich** comment on this schema.", schema.comment)
+        assertEquals("A **rich** comment on this schema.", schema.keyword<Comment>()?.value)
     }
 
     @Test
@@ -374,6 +390,28 @@ class SchemaParserTest : JsonSchemaTest {
             ),
             result.messages
         )
+    }
+
+    @Test
+    fun testRefToAListItemResolvesOnlyByAnIndexWithoutSignOrLeadingZero() {
+        fun schema(index: String) = $$"""
+            items:
+              - type: string
+              - type: number
+                .
+            properties:
+              a:
+                '$ref': '#/items/$$index'
+        """.trimIndent()
+        assertKsonEnforcesSchema("a: 1", schema("1"), true)
+        for (index in listOf("01", "+1", "-0")) {
+            val ref = "#/items/$index"
+            assertEquals(
+                listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED.create(ref)),
+                KsonCore.parseSchema(schema(index)).messages.map { it.message },
+                ref
+            )
+        }
     }
 
     @Test
@@ -615,9 +653,8 @@ class SchemaParserTest : JsonSchemaTest {
 
     @Test
     fun testMalformedNotSubSchemaDoesNotSilentlyAccept() {
-        // A "not" with a malformed sub-schema must not silently become permissive.
-        // Schema parse errors are already reported; the validator must not be created
-        // with a null schema that causes it to skip validation entirely.
+        // A `not` whose schema is malformed constrains nothing, so the schema's error is what tells the user
+        // something is wrong
         assertSchemaHasValidationErrors(
             "not: 42",
             listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN)
@@ -637,11 +674,310 @@ class SchemaParserTest : JsonSchemaTest {
     }
 
     @Test
+    fun testThenAndElseErrorsBesideABadIf() {
+        assertSchemaHasValidationErrors(
+            $$"""
+                if:
+                  '$ref': '#/missing'
+                  .
+                then:
+                  type: 7
+                  .
+                else:
+                  minimum: low
+            """.trimIndent(),
+            listOf(
+                MessageType.SCHEMA_REF_RESOLUTION_FAILED,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR,
+                MessageType.SCHEMA_NUMBER_REQUIRED
+            )
+        )
+    }
+
+    @Test
+    fun testThenAndElseErrorsWithoutAnIf() {
+        assertSchemaHasValidationErrors(
+            """
+                then:
+                  type: 7
+                  .
+                else:
+                  minimum: low
+            """.trimIndent(),
+            listOf(
+                MessageType.SCHEMA_TYPE_TYPE_ERROR,
+                MessageType.SCHEMA_NUMBER_REQUIRED
+            )
+        )
+    }
+
+    @Test
     fun testMalformedPropertyNamesSubSchemaDoesNotSilentlyAccept() {
         assertSchemaHasValidationErrors(
             "propertyNames: 42",
             listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN)
         )
+    }
+
+    /** The messages validating [document] by [schema] reports */
+    private fun validationMessages(schema: JsonSchema, document: String): List<LoggedMessage> =
+        KsonCore.parseToAst(document, CoreCompileConfig(schemaJson = schema)).messages
+
+    @Test
+    fun testASchemaHoldsTheErrorsOfItsSubschemasInReadingOrder() {
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst("""
+            properties: { a: 42, b: { type: 6 } }
+            anyOf: [43]
+        """.trimIndent()).ksonValue)))
+        val root = assertIs<JsonObjectSchema>(schemaDocumentIndex.rootSchema)
+
+        assertEquals(
+            listOf(
+                MessageType.SCHEMA_OBJECT_OR_BOOLEAN,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR,
+                MessageType.SCHEMA_OBJECT_OR_BOOLEAN
+            ),
+            root.errors.map { it.message.type }
+        )
+        val b = root.propertySchema("b")
+        assertEquals(listOf(MessageType.SCHEMA_TYPE_TYPE_ERROR), b.errors.map { it.message.type })
+    }
+
+    @Test
+    fun testMalformedPropertySchemaConstrainsNothing() {
+        val parsed = KsonCore.parseSchema("properties: { a: 42, b: { type: string } }")
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN), parsed.messages.map { it.message.type })
+        val schema = assertNotNull(parsed.jsonSchema)
+
+        assertEquals(emptyList(), validationMessages(schema, "{a: 1, b: x}"))
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
+            validationMessages(schema, "{a: 1, b: 2}").map { it.message.type }
+        )
+    }
+
+    @Test
+    fun testAnyOfLeavesOutABranchWithAnUnresolvedRef() {
+        val parsed = KsonCore.parseSchema($$"anyOf: [ { '$ref': '#/nope' }, { type: string } ]")
+        assertEquals(listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED), parsed.messages.map { it.message.type })
+        val schema = assertNotNull(parsed.jsonSchema)
+
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
+            validationMessages(schema, "1").map { it.message.type }
+        )
+        assertEquals(emptyList(), validationMessages(schema, "s"))
+    }
+
+    @Test
+    fun testErrorsAreReportedInTheOrderKeywordsAreRead() {
+        val parsed = KsonCore.parseSchema($$"""
+            minimum: x
+            items: { type: 5 }
+            properties: { a: 42, b: { type: 6 } }
+            required: [1]
+            anyOf: [42, { type: 7 }]
+            allOf: [ { '$ref': '#/nope' } ]
+            definitions: { d: { minLength: y } }
+            title: 9
+        """.trimIndent())
+
+        assertEquals(
+            listOf(
+                MessageType.SCHEMA_STRING_REQUIRED to 7,
+                MessageType.SCHEMA_INTEGER_REQUIRED to 6,
+                MessageType.SCHEMA_NUMBER_REQUIRED to 0,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 1,
+                MessageType.SCHEMA_OBJECT_OR_BOOLEAN to 2,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 2,
+                MessageType.SCHEMA_STRING_ARRAY_ENTRY_ERROR to 3,
+                MessageType.SCHEMA_REF_RESOLUTION_FAILED to 5,
+                MessageType.SCHEMA_OBJECT_OR_BOOLEAN to 4,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 4
+            ),
+            parsed.messages.map { it.message.type to it.location.start.line }
+        )
+    }
+
+    @Test
+    fun testASubschemaThatIsNoSchemaConstrainsNothing() {
+        val unresolved = $$"{ '$ref': '#/nope' }"
+        val keywords = listOf(
+            "items: SUB",
+            "items: [SUB]",
+            "items: [true]\nadditionalItems: SUB",
+            "contains: SUB",
+            "properties: { a: SUB }",
+            "patternProperties: { a: SUB }",
+            "additionalProperties: SUB",
+            "propertyNames: SUB",
+            "dependencies: { a: SUB }",
+            "allOf: [SUB]",
+            "not: SUB",
+            "if: SUB\nthen: false\nelse: false",
+            "if: true\nthen: SUB",
+            "if: false\nelse: SUB"
+        )
+        for (keyword in keywords) {
+            for (subschema in listOf("42", unresolved)) {
+                val source = keyword.replace("SUB", subschema)
+                val parsed = KsonCore.parseSchema(source)
+                assertEquals(1, parsed.messages.size, source)
+                val schema = assertNotNull(parsed.jsonSchema, source)
+                for (document in listOf("{a: 1}", "[1, 2]", "[]", "1")) {
+                    assertEquals(emptyList(), validationMessages(schema, document), "$source on $document")
+                }
+            }
+        }
+    }
+
+    /** Values that are not schemas, each with the error reading it reports */
+    private val notSchemas = mapOf(
+        "42" to MessageType.SCHEMA_OBJECT_OR_BOOLEAN,
+        $$"{ '$ref': '#/nope' }" to MessageType.SCHEMA_REF_RESOLUTION_FAILED
+    )
+
+    @Test
+    fun testAKeywordThatHoldsOneSchemaIsNotGivenWhenWhatItHoldsIsNotASchema() {
+        for (keyword in listOf("not", "contains", "propertyNames", "additionalProperties", "items")) {
+            for ((notASchema, errorType) in notSchemas) {
+                val source = "$keyword: $notASchema"
+                val parsed = KsonCore.parseSchema(source)
+                assertEquals(listOf(errorType), parsed.messages.map { it.message.type }, source)
+                assertEquals(emptyList(), assertNotNull(parsed.jsonSchema).keywords, source)
+            }
+        }
+
+        for (notASchema in notSchemas.keys) {
+            val besideATuple =
+                assertNotNull(KsonCore.parseSchema("items: [true]\nadditionalItems: $notASchema").jsonSchema)
+            assertIs<PrefixItems>(besideATuple.keywords.single(), notASchema)
+        }
+    }
+
+    @Test
+    fun testAdditionalItemsIsNotReadBesideAnItemsThatIsNotASchema() {
+        for ((notASchema, errorType) in notSchemas) {
+            val source = "items: $notASchema\nadditionalItems: { type: 5 }"
+            assertEquals(listOf(errorType), KsonCore.parseSchema(source).messages.map { it.message.type }, source)
+        }
+    }
+
+    @Test
+    fun testAMalformedValueAndARefThatNamesNothingAreNotSchemas() {
+        val root = assertIs<JsonObjectSchema>(SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst($$"""
+            properties: { malformed: 42, unresolved: { '$ref': '#/nope' } }
+        """.trimIndent()).ksonValue))).rootSchema)
+
+        val malformed = assertIs<NotASchema.Unreadable>(root.propertySchema("malformed"))
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN), malformed.errors.map { it.message.type })
+        val unresolved = assertIs<NotASchema.DanglingRef>(root.propertySchema("unresolved"))
+        assertEquals("#/nope", unresolved.ref.value)
+        assertEquals(listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED), unresolved.errors.map { it.message.type })
+    }
+
+    @Test
+    fun testASubschemaWhoseRefLeadsToWhatIsNoSchemaIsNotLeftOut() {
+        // `contains: 42` and `if: 42` constrain nothing, while a `$ref` to `b: 42` rejects every instance
+        val refToB = $$"{ '$ref': '#/definitions/b' }"
+        val failures = mapOf(
+            "contains: SUB" to MessageType.SCHEMA_CONTAINS_VALIDATION_FAILED,
+            "if: SUB\nthen: true\nelse: false" to MessageType.SCHEMA_FALSE_SCHEMA_ERROR
+        )
+        for ((keyword, failure) in failures) {
+            for ((subschema, expected) in mapOf("42" to emptyList(), refToB to listOf(failure))) {
+                val source = keyword.replace("SUB", subschema) + "\ndefinitions: { b: 42 }"
+                val schema = assertNotNull(KsonCore.parseSchema(source).jsonSchema, source)
+                assertEquals(expected, validationMessages(schema, "[1]").map { it.message.type }, source)
+            }
+        }
+    }
+
+    @Test
+    fun testAValueIsReadAsASchemaOnlyUnderASubschemaKeywordOrWhereARefPointsToIt() {
+        val pointedTo = KsonCore.parseSchema($$"""
+            '$ref': '#/$defs/a'
+            '$defs': { a: { type: string } }
+        """.trimIndent())
+        assertEquals(emptyList(), pointedTo.messages)
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
+            validationMessages(assertNotNull(pointedTo.jsonSchema), "1").map { it.message.type }
+        )
+
+        val underAKeywordDraft7DoesNotKnow = KsonCore.parseSchema($$"'$defs': { a: { type: 5 } }")
+        assertEquals(emptyList(), underAKeywordDraft7DoesNotKnow.messages)
+        val underDefinitions = KsonCore.parseSchema("definitions: { a: { type: 5 } }")
+        assertEquals(listOf(MessageType.SCHEMA_TYPE_TYPE_ERROR), underDefinitions.messages.map { it.message.type })
+    }
+
+    @Test
+    fun testTypeAnnotationsAndDefinitionsAreKeywords() {
+        val root = assertIs<JsonObjectSchema>(SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst($$"""
+            title: 'a title'
+            description: 'a description'
+            '$comment': 'a comment'
+            default: 7
+            definitions: { d: { title: defined } }
+            type: [integer, string]
+            minimum: 3
+        """.trimIndent()).ksonValue))).rootSchema)
+
+        assertEquals("a title", root.keyword<Title>()?.value)
+        assertEquals("a description", root.keyword<Description>()?.value)
+        assertEquals("a comment", root.keyword<Comment>()?.value)
+        assertEquals("7", root.keyword<Default>()?.value?.toDisplayString())
+        assertEquals(listOf("integer", "string"), root.keyword<Type>()?.allowedTypes)
+        val defined = assertNotNull(root.keyword<Defs>()).byName.getValue("d")
+        assertEquals("defined", assertIs<JsonObjectSchema>(defined).title)
+    }
+
+    @Test
+    fun testAFailedTypeStopsNoOtherKeyword() {
+        val errorOfEachKeyword = listOf(
+            MessageType.SCHEMA_VALUE_TYPE_MISMATCH,
+            MessageType.SCHEMA_VALUE_TOO_SMALL,
+            MessageType.SCHEMA_ENUM_VALUE_NOT_ALLOWED
+        )
+        val schema = assertNotNull(KsonCore.parseSchema("{ type: string, minimum: 3, enum: [5] }").jsonSchema)
+        assertEquals(errorOfEachKeyword, validationMessages(schema, "1").map { it.message.type })
+
+        val propertySchema =
+            assertNotNull(KsonCore.parseSchema("properties: { p: { type: string, minimum: 3, enum: [5] } }").jsonSchema)
+        assertEquals(errorOfEachKeyword, validationMessages(propertySchema, "p: 1").map { it.message.type })
+    }
+
+    @Test
+    fun testOneOfLeavesOutABranchThatIsNoSchema() {
+        val schema = assertNotNull(KsonCore.parseSchema("oneOf: [42, { type: string }]").jsonSchema)
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
+            validationMessages(schema, "1").map { it.message.type }
+        )
+    }
+
+    @Test
+    fun testAUnionWhoseBranchesAreAllNoSchemaRejectsEveryInstance() {
+        val failures = mapOf(
+            "anyOf" to MessageType.SCHEMA_ANY_OF_VALIDATION_FAILED,
+            "oneOf" to MessageType.SCHEMA_ONE_OF_VALIDATION_FAILED
+        )
+        for ((keyword, failure) in failures) {
+            val schema = assertNotNull(KsonCore.parseSchema($$"$$keyword: [42, { '$ref': '#/nope' }]").jsonSchema)
+            for (document in listOf("{a: 1}", "[1, 2]", "1")) {
+                assertEquals(
+                    listOf(failure, MessageType.SCHEMA_SUB_SCHEMA_ERRORS),
+                    validationMessages(schema, document).map { it.message.type },
+                    "$keyword on $document"
+                )
+            }
+        }
+    }
+
+    @Test
+    fun testRootThatIsNoSchemaGivesNone() {
+        assertNull(KsonCore.parseSchema("42").jsonSchema)
+        assertNull(KsonCore.parseSchema($$"'$ref': '#/nope'").jsonSchema)
     }
 
     @Test

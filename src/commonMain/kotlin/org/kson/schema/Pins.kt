@@ -22,14 +22,14 @@ internal sealed interface Pins {
 
     companion object {
         /** What the pins in [value] decide among [branches].  Every pin counts. */
-        fun ofAll(branches: List<JsonSchema?>, value: KsonValue): Pins =
+        fun ofAll(branches: List<JsonSchema>, value: KsonValue): Pins =
             narrow(branches, value, onlyDiscriminators = false)
 
         /** What the pins in [value] decide among [branches].  Only [discriminators] count. */
-        fun ofDiscriminators(branches: List<JsonSchema?>, value: KsonValue): Pins =
+        fun ofDiscriminators(branches: List<JsonSchema>, value: KsonValue): Pins =
             narrow(branches, value, onlyDiscriminators = true)
 
-        private fun narrow(branches: List<JsonSchema?>, value: KsonValue, onlyDiscriminators: Boolean): Pins {
+        private fun narrow(branches: List<JsonSchema>, value: KsonValue, onlyDiscriminators: Boolean): Pins {
             val document = (value as? KsonObject)?.propertyLookup
             if (document == null || branches.isEmpty()) {
                 return Pins.Candidates(branches.indices.toList())
@@ -64,7 +64,7 @@ internal sealed interface Pins {
 
         /** Keeps the pins that choose a branch: a property several branches pin, or one its branch requires. */
         private fun discriminators(
-            branches: List<JsonSchema?>,
+            branches: List<JsonSchema>,
             pinsByBranch: List<Map<String, Set<KsonValue>>>
         ): List<Map<String, Set<KsonValue>>> =
             branches.zip(pinsByBranch) { branch, branchPins ->

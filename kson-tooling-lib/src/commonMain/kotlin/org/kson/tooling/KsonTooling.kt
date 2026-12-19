@@ -3,20 +3,24 @@
 
 package org.kson.tooling
 
-import org.kson.tooling.navigation.CaretPath
-import org.kson.tooling.navigation.KsonValuePathBuilder
 import org.kson.tooling.navigation.NavigatedSchema
 import org.kson.tooling.navigation.SchemaInformation
 import org.kson.tooling.navigation.SchemaNavigator
 import org.kson.tooling.navigation.extractSchemaInfo
 import org.kson.ast.AstNode
+import org.kson.ast.ObjectKeyNodeImpl
+import org.kson.ast.ObjectNode
+import org.kson.ast.ObjectPropertyNodeImpl
+import org.kson.ast.StringNodeImpl
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
-import org.kson.schema.IndexedSchemaDocuments
+import org.kson.schema.SchemaDocumentIndex
 import org.kson.schema.RefResolution
 import org.kson.schema.ResolvedRef
 import org.kson.schema.SchemaDocument
 import org.kson.schema.descend
+import org.kson.tooling.navigation.CaretSite
+import org.kson.tooling.navigation.isAtOrAfter
 import org.kson.validation.SourceContext
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonString
@@ -60,8 +64,8 @@ object KsonTooling {
         column: Int
     ): String? {
         val parsedSchema = schema.partialKsonValue ?: return null
-        val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return null
-        val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
+        val documentPointer = CaretSite.at(document, Coordinates(line, column))?.on ?: return null
+        val validSchemas = resolveSchemas(SchemaDocumentIndex(SchemaDocument(parsedSchema)), document, documentPointer)
 
         val schemaInfos = validSchemas.mapNotNull { ref ->
             ref.resolvedValue.extractSchemaInfo()
@@ -93,8 +97,8 @@ object KsonTooling {
         column: Int
     ): List<Range> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
-        val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return emptyList()
-        val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
+        val documentPointer = CaretSite.at(document, Coordinates(line, column))?.on ?: return emptyList()
+        val validSchemas = resolveSchemas(SchemaDocumentIndex(SchemaDocument(parsedSchema)), document, documentPointer)
 
         val definitions = validSchemas.filterNot { it.resolvedValue is KsonBoolean }.ifEmpty { validSchemas }
         return definitions.map {
@@ -126,10 +130,13 @@ object KsonTooling {
     ): List<Range> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val schemaAst = schema.rootAstNode ?: return emptyList()
-        val documentPointer = KsonValuePathBuilder(schema, Coordinates(line, column)).buildTreePointerToPosition() ?: return emptyList()
+        val documentPointer = when (val site = CaretSite.at(schema, Coordinates(line, column))) {
+            is CaretSite.OnValue -> site.pointer
+            is CaretSite.OnKey, is CaretSite.InGap, null -> return emptyList()
+        }
 
         // Return early if we are not in a $ref string
-        if( documentPointer.pointer.tokens.lastOrNull() != $$"$ref") { return emptyList() }
+        if( documentPointer.pointer.tokens.lastOrNull()?.name != $$"$ref") { return emptyList() }
 
         // Navigate to the node at the cursor position
         val nodeAtPosition = AstNodeWalker.navigate(schemaAst, documentPointer) ?: return emptyList()
@@ -137,12 +144,13 @@ object KsonTooling {
         val refString = (nodeAtPosition.toKsonValueOrNull() as? KsonString)?.value ?: return emptyList()
 
         // Resolve the reference and return its location
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(parsedSchema))
         // a draft 7 `$ref` ignores the `$id` beside it, so it resolves against the base URI its holder is read under
         val pathToHolder = AstNodeWalker.nodesAlong(schemaAst, documentPointer).dropLast(1)
             .map { it.toKsonValueOrNull() ?: return emptyList() }
-        val baseUri = ResolvedRef(parsedSchema, indexedDocuments.rootBaseUri).descend(pathToHolder).resolvedValueBaseUri
-        val resolvedRef = (indexedDocuments.resolveRef(refString, baseUri) as? RefResolution.Found)
+        val baseUri = ResolvedRef(parsedSchema, schemaDocumentIndex.rootBaseUri)
+            .descend(pathToHolder).resolvedValueBaseUri
+        val resolvedRef = (schemaDocumentIndex.resolveRef(refString, baseUri) as? RefResolution.Found)
             ?.target ?: return emptyList()
 
         return listOf(
@@ -175,36 +183,60 @@ object KsonTooling {
     ): List<CompletionItem> {
         val parsedSchema = schema.partialKsonValue ?: return emptyList()
         val caret = Coordinates(line, column)
-        val caretPath = KsonValuePathBuilder(document, caret).buildCaretPath(includePropertyKeys = false) ?: return emptyList()
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
-        val validSchemas = resolveSchemas(indexedDocuments, document, caretPath.pointer, caretPath.placeholderLocation)
+        val caretSite = CaretSite.at(document, caret) ?: return emptyList()
+        // Past a key's close quote, a pick would be added after the key, not replace it
+        if (caretSite is CaretSite.OnKey && !caretSite.location.end.isAtOrAfter(caret)) return emptyList()
 
-        val completions = SchemaInformation.getCompletions(caretPath.pointer, validSchemas, document.rootAstNode)
+        val (pointer, replacing) = caretSite.editing
+        val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(parsedSchema))
+        val validSchemas = resolveSchemas(schemaDocumentIndex, document, pointer, replacing)
+
+        val propertiesToHide = propertiesToHide(document, caretSite)
+        val completions = SchemaInformation.getCompletions(validSchemas)
+            .filterNot { it.kind == CompletionKind.PROPERTY && it.label in propertiesToHide }
 
         // A caret resting past the end of a complete, committed value (e.g. `key: 'value'|`) is done
         // choosing a value, so further value suggestions there are noise.  Property suggestions
         // (filling out an object) and value suggestions for an empty or still-being-edited slot
         // (including the caret between a string's quotes) are left untouched.
-        val offered = if (caretIsPastCommittedValue(document, caretPath)) {
+        val offered = if (caretIsPastCommittedValue(document, caretSite.editing, caret)) {
             completions.filterNot { it.kind == CompletionKind.VALUE }
         } else {
             completions
         }
-        return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, indexedDocuments)
+        return PropertySnippetBuilder.addSnippetEdits(offered, document, caret, pointer, schemaDocumentIndex)
     }
 
     /**
-     * True when the caret rests past a complete, committed scalar value at the completion target —
-     * the `key: 'value'|` position.  [CaretPath.caretPastValueToken] (computed by the path builder
-     * from the value's trailing source token) marks that the caret has moved beyond the value's
-     * closing token rather than still sitting inside it (e.g. between a string's quotes), and implies
-     * a value-authoring context.  We additionally require a parseable committed value at the pointer,
-     * so an unparseable or not-yet-committed value is never treated as finished.
+     * The properties already in the object [caretSite] is editing, except the one whose key the caret is at:
+     * `na<caret>me: x` still offers `name`.  Empty when the caret isn't editing an object.
      */
-    private fun caretIsPastCommittedValue(document: ToolingDocument, caretPath: CaretPath): Boolean {
-        if (!caretPath.caretPastValueToken) return false
-        val documentAst = document.rootAstNode ?: return false
-        return AstNodeWalker.navigate(documentAst, caretPath.pointer)?.toKsonValueOrNull() != null
+    private fun propertiesToHide(document: ToolingDocument, caretSite: CaretSite): Set<String> {
+        val root = document.rootAstNode ?: return emptySet()
+        val editedObject = AstNodeWalker.navigate(root, caretSite.editing.pointer) as? ObjectNode ?: return emptySet()
+        val keys = editedObject.properties
+            .filterIsInstance<ObjectPropertyNodeImpl>()
+            .mapNotNull { (it.key as? ObjectKeyNodeImpl)?.key as? StringNodeImpl }
+        val keysToHide = if (caretSite is CaretSite.OnKey) {
+            keys.filterNot { Location.containsCoordinates(it.location, caretSite.location.start) }
+        } else {
+            keys
+        }
+        return keysToHide.map { it.processedStringContent }.toSet()
+    }
+
+    /**
+     * Whether the caret is past the end of the text [editing] replaces, at a value that parses:
+     * - `key: 'value'<caret>` is (the replaced text is `value`, inside the quotes)
+     * - `key: 'val<caret>ue'` and `key: value<caret>` aren't: the caret is still in or at the end of that text
+     * - `key: <caret>` isn't: it replaces nothing
+     * (A value in error never counts, so a broken value is never treated as finished.)
+     */
+    private fun caretIsPastCommittedValue(document: ToolingDocument, editing: CaretSite.Editing, caret: Coordinates): Boolean {
+        val root = document.rootAstNode ?: return false
+        val replacing = editing.replacing ?: return false
+        if (replacing.end.isAtOrAfter(caret)) return false
+        return AstNodeWalker.navigate(root, editing.pointer)?.toKsonValueOrNull() != null
     }
 
     /**
@@ -333,18 +365,18 @@ object KsonTooling {
      * reads the value the pointer names even past a list element in error, and still sees
      * successfully-parsed sibling values when the document has parse errors at the cursor.
      *
-     * [placeholderLocation] is the span of the value the caret is authoring; it is passed to the
-     * navigator, which forgives validation errors raised inside it so the half-typed value can't
+     * [placeholderLocation] is the span of the key or value the caret is authoring; it is passed to the
+     * navigator, which forgives validation errors raised inside it so the half-typed key or value can't
      * disqualify the branches it selects among.  Completion passes it; hover / go-to-def leave it
      * null so the committed leaf narrows.
      */
     private fun resolveSchemas(
-        indexedDocuments: IndexedSchemaDocuments,
+        schemaDocumentIndex: SchemaDocumentIndex,
         document: ToolingDocument,
         documentPointer: TreePointer<AstNode>,
         placeholderLocation: Location? = null
     ): List<NavigatedSchema> {
-        return SchemaNavigator(indexedDocuments, placeholderLocation)
+        return SchemaNavigator(schemaDocumentIndex, placeholderLocation)
             .navigate(documentPointer, document.rootAstNode)
     }
 }

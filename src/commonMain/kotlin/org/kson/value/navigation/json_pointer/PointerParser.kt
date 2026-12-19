@@ -33,9 +33,9 @@ abstract class PointerParser(internal val pointerString: String) {
     sealed class Tokens {
         /**
          * A literal token with exact value to match.
-         * @property value The exact string value to match
+         * @property referenceToken The exact reference token to match
          */
-        data class Literal(val value: String) : Tokens()
+        data class Literal(val referenceToken: ReferenceToken) : Tokens()
 
         /**
          * A wildcard token that matches any single key or array index.

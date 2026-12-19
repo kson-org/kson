@@ -14,7 +14,8 @@ class FragmentPointerTest {
 
     private fun pointerOf(reference: String) = UriReference.parse(reference).fragmentPointer()
 
-    private fun tokensOf(reference: String) = assertIs<FragmentPointer.Valid>(pointerOf(reference)).pointer.tokens
+    private fun tokensOf(reference: String) =
+        assertIs<FragmentPointer.Valid>(pointerOf(reference)).pointer.tokens.map { it.name }
 
     @Test
     fun readsAPointerFragment() {
