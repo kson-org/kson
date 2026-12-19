@@ -158,21 +158,21 @@ internal class ObjectSchemaReader(
     }
 
     /**
-     * Parses a keyword whose value must be a schema integer (see [asSchemaInteger]) into a validator
-     * built by [factory]. Reports [SCHEMA_INTEGER_REQUIRED] when the keyword is present but not a
-     * [KsonNumber]; silently skips when the number exists but is not representable as an integer
-     * (matching the original inline behavior).
+     * Parses a keyword whose value must be a non-negative schema integer (see [asSchemaInteger]) into a
+     * validator built by [factory]. Reports [SCHEMA_INTEGER_REQUIRED] when the keyword is present with any
+     * other value.
      */
     private inline fun parseIntegerValidator(
         key: String,
         factory: (Long) -> Keyword,
     ): Keyword? {
         val value = schemaProperties[key] ?: return null
-        if (value !is KsonNumber) {
+        val integer = (value as? KsonNumber)?.let { asSchemaInteger(it) }
+        if (integer == null || integer < 0) {
             messageSink.error(value.location, SCHEMA_INTEGER_REQUIRED.create(key))
             return null
         }
-        return asSchemaInteger(value)?.let(factory)
+        return factory(integer)
     }
 
     /**

@@ -519,7 +519,7 @@ enum class MessageType(
 
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
             val schemaPropertyName = parsedArgs.getArg("Schema Property Name")
-            return "Schema property \"$schemaPropertyName\" must be an integer"
+            return "Schema property \"$schemaPropertyName\" must be a non-negative integer"
         }
     },
     SCHEMA_NOT_VALIDATION_FAILED(MessageSeverity.ERROR) {

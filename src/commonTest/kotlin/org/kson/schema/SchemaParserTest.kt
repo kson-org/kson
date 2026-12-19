@@ -307,8 +307,20 @@ class SchemaParserTest : JsonSchemaTest {
             minLength: 1.5
             maxLength: 'not a number'
             """.trimIndent(),
-            listOf(MessageType.SCHEMA_INTEGER_REQUIRED)
+            listOf(MessageType.SCHEMA_INTEGER_REQUIRED, MessageType.SCHEMA_INTEGER_REQUIRED)
         )
+    }
+
+    @Test
+    fun testParseSchemaWithNegativeIntegerLengths() {
+        val integerKeywords = listOf("minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties")
+        assertSchemaHasValidationErrors(
+            integerKeywords.joinToString("\n") { "$it: -1" },
+            integerKeywords.map { MessageType.SCHEMA_INTEGER_REQUIRED }
+        )
+
+        // zero is the smallest valid value
+        assertValidObjectSchema(integerKeywords.joinToString("\n") { "$it: 0" })
     }
 
     @Test
