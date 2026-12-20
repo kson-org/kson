@@ -13,6 +13,7 @@ import org.kson.FormatOptions
 import org.kson.FormattingStyle
 import org.kson.IndentType
 import org.kson.Kson
+import org.kson.MessageSeverity
 import org.kson.tooling.cli.generated.CLI_DISPLAY_NAME
 import org.kson.tooling.cli.generated.FILE_EXTENSION
 import org.kson.tooling.cli.generated.CLI_NAME
@@ -65,6 +66,17 @@ class KsonFormatCommand : BaseKsonCommand(name = "format") {
 
         // Validate against schema if provided
         validateWithSchema(ksonContent)
+
+        // only error-free documents may be formatted
+        val documentErrors = Kson.analyze(ksonContent).errors
+            .filter { it.severity == MessageSeverity.ERROR }
+        if (documentErrors.isNotEmpty()) {
+            echo("Formatting failed with errors:", err = true)
+            documentErrors.forEach { error ->
+                echo("  ${errorFormat(error)}", err = true)
+            }
+            throw ProgramResult(1)
+        }
 
         val indentType = this.indentType
 

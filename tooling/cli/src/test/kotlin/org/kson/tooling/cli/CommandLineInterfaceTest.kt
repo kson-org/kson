@@ -115,6 +115,31 @@ class CommandLineInterfaceTest {
     }
 
     @Test
+    fun testFormatReportsErrorsRatherThanFormatting() {
+        assertCommand(
+            subCommand = SubCommands.FORMAT,
+            input = """
+                key: {
+                  inner: 123
+            """.trimIndent(),
+            expectedOutput = OutputExpectation.FailureMentioning(listOf("Formatting failed with errors", "[ERROR]"))
+        )
+    }
+
+    @Test
+    fun testFormatFormatsAWarningOnlyDocument() {
+        assertCommand(
+            subCommand = SubCommands.FORMAT,
+            // note that we should get a duplicate key warning here, but will still format because the syntax is valid
+            input = """{ name: "Alice", name: "Bob" }""",
+            expectedOutput = OutputExpectation.Success("""
+                name: Alice
+                name: Bob
+            """.trimIndent())
+        )
+    }
+
+    @Test
     fun testTranspileToKsonWithTabIndentation() {
         assertCommand(
             subCommand = SubCommands.FORMAT,

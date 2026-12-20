@@ -1469,9 +1469,9 @@ class Kson(KotlinObjectBase):
     ) -> str:
         """Formats KSON source with the specified formatting options.
 
-        @param kson The KSON source to format
+        @param kson The KSON source to format. Note: only error-free [kson] is formatted
         @param formatOptions The formatting options to apply
-        @return The formatted KSON source
+        @return The formatted KSON source, or [kson] itself if it has errors
         """
 
         if kson is None:

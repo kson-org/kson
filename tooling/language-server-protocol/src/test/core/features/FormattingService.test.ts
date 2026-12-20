@@ -166,9 +166,9 @@ describe('KSON Formatter', () => {
 
     // Whitespace handling
     it('should preserve whitespace', () => {
-        const content = '{"text":"  spaces  and\ttabs\t"}';
+        const content = '{"text":"  spaces  and\\ttabs\\t"}';
         const expected = [
-            'text: \'  spaces  and\ttabs\t\''
+            'text: \'  spaces  and\\ttabs\\t\''
         ].join('\n');
         assertFormatting(content, expected);
     });

@@ -2,10 +2,12 @@ package org.kson.tools
 
 import org.kson.KsonCore
 import org.kson.parser.LoggedMessage
+import org.kson.parser.messages.MessageSeverity
 import org.kson.parser.messages.MessageType
 import org.kson.value.navigation.json_pointer.JsonPointerGlob
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FormatterTest {
@@ -17,6 +19,13 @@ class FormatterTest {
         roundTrip: Boolean = true,
         embedBlockRules: List<InternalEmbedRule> = emptyList()
     ) {
+        val sourceParse = KsonCore.parseToAst(source)
+        assertFalse(
+            sourceParse.hasErrors(),
+            /** Caller may want to user [assertNoFormattingWithErrors] */
+            "sources with errors cannot be formatted, but this source has errors:\n" + LoggedMessage.print(sourceParse.messages)
+        )
+
         val config = KsonFormatterConfig(indentType, formattingStyle, embedBlockRules)
         val formattedKson = format(source, config)
         assertEquals(
@@ -50,8 +59,8 @@ class FormatterTest {
      * re-parsing [formatted] reports must be one [source] already reported.  A clean document therefore
      * stays clean in every [FormattingStyle], and every style stays a lossless way to move KSON around.
      *
-     * The formatter is still free to _cure_ complaints, for instance laying out a document so its indentation stops
-     * misleading is one of its key jobs.
+     * The formatter is still free to _cure_ warnings, for instance fixing misleading indent warnings in
+     * delimited objects/lists.
      *
      * Messages are counted and compared by [MessageType] since formatting moves content around by design,
      * which makes their locations meaningless to compare.
@@ -76,6 +85,26 @@ class FormatterTest {
         )
     }
 
+    /**
+     * Assert that [source] has [expectedMessageTypes] errors and is unaffected by the formatter
+     */
+    private fun assertNoFormattingWithErrors(
+        source: String,
+        expectedMessageTypes: Set<MessageType>,
+        embedBlockRules: List<InternalEmbedRule> = emptyList()
+    ) {
+        val sourceParse = KsonCore.parseToAst(source)
+        assertTrue(sourceParse.hasErrors(), "this assertion is for sources with errors, but this source has none:\n$source")
+        assertEquals(expectedMessageTypes, sourceParse.messages.map { it.message.type }.toSet())
+        FormattingStyle.entries.forEach { formattingStyle ->
+            assertEquals(
+                source,
+                format(source, KsonFormatterConfig(formattingStyle = formattingStyle, embedBlockRules = embedBlockRules)),
+                "$formattingStyle formatting should leave a source with errors unchanged"
+            )
+        }
+    }
+
     private fun embedRule(pathPattern: String, tag: String? = null, minLength: Int = 0) = InternalEmbedRule(
         pathPattern = JsonPointerGlob(pathPattern),
         tag = tag,
@@ -83,11 +112,128 @@ class FormatterTest {
     )
 
     @Test
-    fun testEmptySource() {
-        assertFormatting("", "")
-        assertFormatting("  ", "")
-        assertFormatting("\n\n", "")
-        assertFormatting("    \n   \n\n       \n", "")
+    fun testBlankSourcesAreReturnedUnchanged() {
+        assertNoFormattingWithErrors("", setOf(MessageType.BLANK_SOURCE))
+        assertNoFormattingWithErrors("  ", setOf(MessageType.BLANK_SOURCE))
+        assertNoFormattingWithErrors("\n\n", setOf(MessageType.BLANK_SOURCE))
+        assertNoFormattingWithErrors("    \n   \n\n       \n", setOf(MessageType.BLANK_SOURCE))
+        assertNoFormattingWithErrors("# just a comment", setOf(MessageType.BLANK_SOURCE))
+        assertNoFormattingWithErrors("# comment\n", setOf(MessageType.BLANK_SOURCE))
+    }
+
+    @Test
+    fun testSourcesWithParseErrorsAreReturnedUnchanged() {
+        assertNoFormattingWithErrors(
+            """
+                {outer:{inner: value}}
+                "Illegal trailing content"
+            """.trimIndent(),
+            setOf(MessageType.EOF_NOT_REACHED)
+        )
+        assertNoFormattingWithErrors(
+            """
+                key: value trailingContent
+                list: [1,2,3] extraTrailingContent
+            """.trimIndent(),
+            setOf(MessageType.EOF_NOT_REACHED)
+        )
+        assertNoFormattingWithErrors("key:   {\n", setOf(MessageType.OBJECT_NO_CLOSE))
+        assertNoFormattingWithErrors(
+            """
+                - key11:    11
+                  key12:
+            """.trimIndent(),
+            setOf(MessageType.OBJECT_KEY_NO_VALUE)
+        )
+        assertNoFormattingWithErrors("[1.,   2]", setOf(MessageType.DANGLING_DECIMAL))
+        assertNoFormattingWithErrors("{ x: { 200: 1 }, z: 1 }", setOf(MessageType.OBJECT_KEY_REQUIRES_QUOTES))
+        assertNoFormattingWithErrors(
+            """
+                # error: list with no value
+                -
+
+                # trailing comment
+            """.trimIndent(),
+            setOf(MessageType.DANGLING_LIST_DASH)
+        )
+    }
+
+    @Test
+    fun testDeceptivelyIndentedSourcesAreReturnedUnchanged() {
+        assertNoFormattingWithErrors(
+            """
+                key:
+                nested_key: 10
+                another_nest_key: 3 .
+                unnested_key: 44
+            """.trimIndent(),
+            setOf(MessageType.PLAIN_OBJECT_PROPERTY_NESTING_ISSUE)
+        )
+        assertNoFormattingWithErrors(
+            """
+                list:
+                        - 1
+                - 2
+                    - 3
+            """.trimIndent(),
+            setOf(MessageType.PLAIN_LIST_ELEMENT_UNDER_INDENTED)
+        )
+    }
+
+    @Test
+    fun testSourcesWithOnlyWarningsAreFormatted() {
+        assertFormatting(
+            "{key: 1, key: 2}",
+            """
+                key: 1
+                key: 2
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testFormattingCuresMisleadingIndentationInDelimitedStructures() {
+        val source = """
+            {
+              a: 1
+                b: 2
+            }
+        """.trimIndent()
+        val sourceMessages = KsonCore.parseToAst(source).messages
+        assertTrue(
+            sourceMessages.isNotEmpty() && sourceMessages.none { it.message.type.severity == MessageSeverity.ERROR },
+            "this test needs a source with only warnings, but it reported:\n" + LoggedMessage.print(sourceMessages)
+        )
+
+        val formatted = format(source)
+        assertEquals(
+            """
+                a: 1
+                b: 2
+            """.trimIndent(),
+            formatted
+        )
+        assertEquals(emptyList(), KsonCore.parseToAst(formatted).messages, "formatting should fix the warning")
+    }
+
+    @Test
+    fun testSourcesWithStringErrorsAreReturnedUnchanged() {
+        assertNoFormattingWithErrors(
+            """
+                '\"q\" it\'s a\'s b\'s'
+            """.trimIndent(),
+            setOf(MessageType.STRING_BAD_QUOTE_ESCAPE)
+        )
+        assertNoFormattingWithErrors("""{text:   "a \q is not an escape"}""", setOf(MessageType.STRING_BAD_ESCAPE))
+    }
+
+    @Test
+    fun testSourcesWithErrorsAreReturnedUnchangedWithEmbedRules() {
+        assertNoFormattingWithErrors(
+            "version: v1name: namepipeline:  g1:    tasks:      task1:",
+            setOf(MessageType.OBJECT_KEY_NO_VALUE),
+            embedBlockRules = listOf(embedRule("/pipeline/**/tasks/*"))
+        )
     }
 
     @Test
@@ -240,9 +386,9 @@ class FormatterTest {
     fun testDashList() {
         assertFormatting(
             """
-                      - one
-              -   two
-                     -    three
+                  - one
+                  -   two
+                  -    three
             """.trimIndent(),
             """
             - one
@@ -308,10 +454,10 @@ class FormatterTest {
 
     @Test
     fun testRawNewlineInEmbedTagDoesNotEndTheTag() {
-        // A `%` embed tag ends at a raw newline, so formatting this object as an embed block must escape the raw
-        // newline in its `embedTag` string: left raw, it would end the tag early and turn `b` into content
+        // A `%` embed tag ends at a raw newline, so formatting this object as an embed block must escape the
+        // newline in its `embedTag` value: left raw, it would end the tag early and turn `b` into content
         assertFormatting(
-            "embedTag: 'a\nb'\nembedContent: x",
+            "embedTag: 'a\\nb'\nembedContent: x",
             """
             %a\nb
             x
@@ -358,21 +504,6 @@ class FormatterTest {
                 so will format to a $-embed block.
                 And it should not get tripped up by trailing slashes when escaping $\\$\x
                 $$
-            """.trimIndent()
-        )
-    }
-
-    @Test
-    fun testFormattingKeepsQuoteEscapesWhenChangingDelimiter() {
-        // When formatting changes quotes to minimize escaping, it only ever touches escaping related to the quote
-        // it is introducing, so as not to corrupt any data (for instance if there is an invalid backslash before
-        // an instance of the other quote)
-        assertFormatting(
-            """
-            '\"q\" it\'s a\'s b\'s'
-            """.trimIndent(),
-            """
-            "\"q\" it's a's b's"
             """.trimIndent()
         )
     }
@@ -481,11 +612,11 @@ class FormatterTest {
         assertFormatting(
             """
             key:
-            # a value
-            value
+              # a value
+              value
 
-              # a property
-              key2: value
+            # a property
+            key2: value
             """.trimIndent(),
             """
             # a value
@@ -514,7 +645,7 @@ class FormatterTest {
         key:
                     - 1 
       # a value
-                  - 2
+                    - 2
             """.trimIndent(),
             """
             key:
@@ -535,7 +666,7 @@ class FormatterTest {
                       # a property
               # a property
                    # a property
-                 key2: value
+            key2: value
             """.trimIndent(),
             """
             # a value
@@ -575,19 +706,19 @@ class FormatterTest {
         assertFormatting(
             """
             key:
-            # a value
-            # a value
-            value
+              # a value
+              # a value
+              value
               
             key2: {
             nested:
-            # a value
-            value
+              # a value
+              value
                 
             # a property
             # a property
             nested2:
-            value
+              value
             }
             """.trimIndent(),
             """
@@ -929,17 +1060,6 @@ class FormatterTest {
             - nested:
                 inner: value
             """.trimIndent()
-        )
-    }
-
-    @Test
-    fun testEmptyNextLine() {
-        assertFormatting(
-            "key: {\n",
-            """
-            key: {
-            """.trimIndent(),
-            roundTrip = false
         )
     }
 
@@ -1493,8 +1613,8 @@ class FormatterTest {
         assertFormatting(
             """
                 key:
-                nested_key: 10
-                another_nest_key: 3 .
+                  nested_key:   10
+                  another_nest_key: 3 .
                 unnested_key: 44
             """.trimIndent(),
             """
@@ -1512,8 +1632,8 @@ class FormatterTest {
         assertFormatting(
             """
                 - 
-                - "sub-list elem 1"
-                - "sub-list elem 2" =
+                  - "sub-list elem 1"
+                  - "sub-list elem 2" =
                 - "outer list elem 1"
             """.trimIndent(),
             """
@@ -1530,11 +1650,11 @@ class FormatterTest {
         assertFormatting(
             """
                 - key11: 11
-                key12: 12
+                  key12:   12
                 - key21: 22
-                key22: 22
-                - key31: 31
-                key32: 32
+                  key22: 22
+                -   key31: 31
+                    key32: 32
             """.trimIndent(),
             """
             - key11: 11
@@ -1546,140 +1666,6 @@ class FormatterTest {
             - key31: 31
               key32: 32
             """.trimIndent()
-        )
-    }
-
-    @Test
-    fun testInvalidObjectsInPlainLists() {
-        assertFormatting(
-            """
-            - key11: 11
-              key12:
-            """.trimIndent(),
-            """
-                - key11: 11
-                  key12:
-            """.trimIndent(),
-            roundTrip = false
-        )
-
-        assertFormatting(
-            """
-            - {
-              key11: 11
-              key12:
-              }
-            """.trimIndent(),
-            """
-                - key11: 11
-                  key12:
-            """.trimIndent(),
-            roundTrip = false
-        )
-    }
-
-    @Test
-    fun testInvalidKsonWithTrailingComments() {
-        assertFormatting(
-            """
-            # error: list with no value
-            -
-
-            # trailing comment
-        """.trimIndent(),
-            """
-            # error: list with no value
-            -
-
-            # trailing comment
-        """.trimIndent(),
-            roundTrip = false
-        )
-    }
-
-    /**
-     * If a KSON document is fairly well-formed but has some unexpected trialing content, we should still
-     * be able to format the valid portion of the document
-     */
-    @Test
-    fun testFormattingSucceedsWithInvalidTrailingContent() {
-        assertFormatting(
-            """
-                {outer:{inner: value}}
-                "Illegal trailing content"
-            """.trimIndent(),
-            """
-                outer:
-                  inner: value
-                  .
-                .
-
-                "Illegal trailing content"
-            """.trimIndent()
-        )
-
-        assertFormatting(
-            """
-                key: value trailingContent
-                list: [1,2,3] extraTrailingContent
-            """.trimIndent(),
-            """
-                key: value
-                .
-                
-                trailingContent
-                
-                list:
-                  - 1
-                  - 2
-                  - 3
-                  =
-                .
-                
-                extraTrailingContent
-            """.trimIndent()
-        )
-
-        assertFormatting(
-            """
-                key: value extraValue list:[1,2,3]
-            """.trimIndent(),
-            """
-                key: value
-                .
-                
-                extraValue
-          
-                list:
-                  - 1
-                  - 2
-                  - 3
-            """.trimIndent()
-        )
-    }
-
-    @Test
-    fun testErrorsAreWrittenWithoutTheWhitespaceAfterThem() {
-        assertFormatting(
-            """
-            - 1.
-            - 2
-            """.trimIndent(),
-            """
-            - 1.
-            - 2
-            """.trimIndent()
-        )
-
-        assertFormatting(
-            "[1., 2]",
-            """
-            <
-              - 1.
-              - 2
-            >
-            """.trimIndent(),
-            formattingStyle = FormattingStyle.DELIMITED
         )
     }
 
@@ -1913,7 +1899,7 @@ class FormatterTest {
                    - 3
                    - 4
                    =
-                 key: value
+                key: value
 
             """.trimIndent(),
             """
@@ -1931,10 +1917,10 @@ class FormatterTest {
                    - 3
                    - 4
                    =
-                 key:
+                key:
                    nestedkey: value
                    .
-                 anotherkey: value
+                anotherkey: value
 
             """.trimIndent(),
             """
@@ -2492,20 +2478,11 @@ class FormatterTest {
     }
 
     @Test
-    fun testCompactEndDotIsSpacedOffFromAPropertyInError() {
-        assertFormatting(
-            "{ x: { 200: 1 }, z: 1 }",
-            "x:200: 1 .z:1",
-            formattingStyle = FormattingStyle.COMPACT
-        )
-    }
-
-    @Test
     fun testPlainFormattingEmptyObject() {
         assertFormatting(
             """
                 key:
-                {}
+                  {}
             """.trimIndent(),
             """
                 key: {}
@@ -2531,7 +2508,7 @@ class FormatterTest {
         assertFormatting(
             """
                 key:
-                {}
+                  {}
             """.trimIndent(),
             """
                 {
@@ -2560,7 +2537,7 @@ class FormatterTest {
         assertFormatting(
             """
                 key:
-                <>
+                  <>
             """.trimIndent(),
             """
                 key: <>
@@ -2574,7 +2551,7 @@ class FormatterTest {
         assertFormatting(
             """
                 key:
-                <>
+                  <>
             """.trimIndent(),
             """
                 {
@@ -2607,157 +2584,6 @@ class FormatterTest {
             """.trimIndent(),
             """
                 - <>
-            """.trimIndent()
-        )
-    }
-
-    @Test
-    fun testEmptyDocumentWithComment() {
-        assertFormatting(
-            """
-                # just a comment
-            """.trimIndent(),
-            """
-                # just a comment
-            """.trimIndent()
-        )
-
-
-        assertFormatting(
-            """
-                # comment
-                
-            """.trimIndent(),
-            """
-                # comment
-                
-            """.trimIndent()
-        )
-    }
-
-    @Test
-    fun testTrailingContentWithEndDot() {
-        assertFormatting(
-            """
-                outer:
-                  nest1:
-                    nest2: 4
-                    .
-                  .
-                .
-                outer2: 8 # unexpected trailing content
-            """.trimIndent(),
-            """
-                outer:
-                  nest1:
-                    nest2: 4
-                    .
-                  .
-                .
-                
-                outer2: 8 # unexpected trailing content
-            """.trimIndent()
-        )
-    }
-
-    @Test
-    fun testMultipleTrailingContent() {
-        assertFormatting(
-            """
-                outer:
-                  nest1:
-                    nest2: 4
-                    .
-                  .
-                .
-                outer2: 8 # unexpected trailing content
-                .
-                outer:
-                  nest1:
-                    nest2: 4
-                    .
-                  .
-                .
-                # unexpected trailing content
-                outer2: 8
-            """.trimIndent(),
-            """
-                outer:
-                  nest1:
-                    nest2: 4
-                    .
-                  .
-                .
-                
-                outer2: 8 # unexpected trailing content
-                .
-                
-                outer:
-                  nest1:
-                    nest2: 4
-                    .
-                  .
-                .
-                
-                # unexpected trailing content
-                outer2: 8
-            """.trimIndent()
-        )
-
-        assertFormatting(
-            """
-                - 
-                  - 
-                    - list
-                    =
-                  =
-                =
-                key: value
-                - 
-                  - 
-                    - list
-                    =
-                  =
-                =
-                key: value
-            """.trimIndent(),
-            """
-                - - - list
-                    =
-                  =
-                =
-                
-                key: value
-                
-                - - - list
-                    =
-                  =
-                =
-                
-                key: value
-            """.trimIndent()
-        )
-    }
-
-    @Test
-    fun testTrailingContentWithEndDash() {
-        assertFormatting(
-            """
-                -
-                  -
-                    - list
-                    =
-                  =
-                =
-                key: value
-            """.trimIndent(),
-            """
-                - - - list
-                    =
-                  =
-                =
-
-                key: value
             """.trimIndent()
         )
     }
@@ -3071,19 +2897,5 @@ class FormatterTest {
             """.trimIndent(),
             embedBlockRules = listOf(embedRule("/scripts/build")),
         )
-    }
-
-    @Test
-    fun testMalformedInputWithEmbedRulesDoesNotThrow() {
-        // Regression: format() used to throw ShouldNotHappenException when the AST contained hidden
-        // AstNodeError nodes (parsed with ignoreErrors = true) while embed block rules were active.
-        val malformedInput = "version: v1name: namepipeline:  g1:    tasks:      task1:"
-        val withRules = format(
-            malformedInput,
-            KsonFormatterConfig(embedBlockRules = listOf(embedRule("/pipeline/**/tasks/*")))
-        )
-        val withoutRules = format(malformedInput, KsonFormatterConfig())
-        // With unrecoverable parse state, the embed rules fall back to a no-op — output matches the rule-free path.
-        assertEquals(withoutRules, withRules)
     }
 }
