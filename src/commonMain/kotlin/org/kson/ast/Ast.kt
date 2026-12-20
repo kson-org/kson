@@ -28,7 +28,8 @@ import org.kson.tools.FormattingStyle.*
 interface AstNode {
     /**
      * Public method for transforming the AST rooted at this node into the source of the given [compileTarget],
-     * rendered with the given [indent]
+     * rendered with the given [indent]. Should only be called on fully valid ASTs, ie. ASTs containing no
+     * [AstNodeError] nodes.
      */
     fun toSource(indent: Indent, compileTarget: CompileTarget): String = toSourceWithNext(indent, null, compileTarget)
 
@@ -155,17 +156,9 @@ sealed class AstNodeImpl(override val sourceTokens: List<Token>) : AstNode {
  */
 open class AstNodeError(sourceTokens: List<Token>) : AstNode, AstNodeImpl(sourceTokens) {
     override fun toSourceInternal(indent: Indent, nextNode: AstNode?, compileTarget: CompileTarget): String {
-        return when (compileTarget) {
-            is Kson, is Yaml -> {
-                val writtenTokens = sourceTokens.dropLastWhile { it.tokenType == WHITESPACE }
-                val invalidSource = writtenTokens.joinToString("") { it.lexeme.text }
-                val writtenSource = invalidSource.split("\n")
-                    .joinToString("\n") { line ->
-                        indent.firstLineIndent() + line
-                    }
-                if (writtenTokens.lastOrNull()?.tokenType == COMMENT) "$writtenSource\n" else writtenSource
-            }
-        }
+        throw ShouldNotHappenException(
+            "${this::class.simpleName} cannot be rendered: only fully valid ASTs may be rendered"
+        )
     }
 }
 
@@ -191,7 +184,6 @@ interface KsonRoot : AstNode
 class KsonRootError(sourceTokens: List<Token>) : KsonRoot, AstNodeError(sourceTokens)
 class KsonRootImpl(
     val rootNode: KsonValueNode,
-    private val trailingContent: List<KsonValueNode>,
     override val comments: List<String>,
     private val documentEndComments: List<String>,
     sourceTokens: List<Token>
@@ -203,18 +195,7 @@ class KsonRootImpl(
     override fun toSourceInternal(indent: Indent, nextNode: AstNode?, compileTarget: CompileTarget): String {
         return when (compileTarget) {
             is Kson, is Yaml -> {
-                var ksonDocument = rootNode.toSourceWithNext(indent, trailingContent.firstOrNull(), compileTarget)
-
-                trailingContent.forEachIndexed { index, trailingValue ->
-                    if (ksonDocument.takeLast(2) != "\n\n") {
-                        ksonDocument += "\n\n"
-                    }
-                    ksonDocument += trailingValue.toSourceWithNext(
-                        indent,
-                        trailingContent.getOrNull(index + 1),
-                        compileTarget
-                    )
-                }
+                var ksonDocument = rootNode.toSource(indent, compileTarget)
 
                 // remove any trailing newlines
                 while (ksonDocument.endsWith("\n")) {
@@ -222,7 +203,7 @@ class KsonRootImpl(
                 }
 
                 if (compileTarget.preserveComments && documentEndComments.isNotEmpty()) {
-                    ksonDocument += appendedEndComments(ksonDocument, compileTarget)
+                    ksonDocument += appendedEndComments(compileTarget)
                 }
 
                 ksonDocument
@@ -230,12 +211,8 @@ class KsonRootImpl(
         }
     }
 
-    private fun appendedEndComments(ksonDocument: String, compileTarget: CompileTarget): String {
+    private fun appendedEndComments(compileTarget: CompileTarget): String {
         val endComments = documentEndComments.joinToString("\n")
-        if (ksonDocument.endsWith(endComments)) {
-            // endComments are already embedded in the document, likely as part of a trailing error
-            return ""
-        }
         val isCompactKson = compileTarget is Kson && compileTarget.formatConfig.formattingStyle == COMPACT
         val separator = if (isCompactKson) "\n" else "\n\n"
         return separator + endComments
@@ -288,18 +265,6 @@ private fun formatDelimitedEntries(
                 entry.toSourceWithNext(indent.next(false), nodeAfterThisEntry, compileTarget)
             } +
             "\n" + indent.bodyLinesIndent() + delimiters.close
-}
-
-/**
- *  This check is used to determine if the document contains trailing content.
- *  This is the case if the node after an [ObjectNode] or [ListNode] is a [KsonValueNode] (not an element
- *  adding to an object or list).
- *  It must be erroneous "trailing" content, so we can preserve our [org.kson.parser.TokenType.END_DASH] or
- *  [org.kson.parser.TokenType.DOT] to be safe (that trailing content may be a malformed
- *  object we don't want to merge with).
- */
-private fun isTrailingContent(nextNode: AstNode?): Boolean {
-    return nextNode is KsonValueNode
 }
 
 /**
@@ -406,9 +371,8 @@ class ObjectNode(
         return if (needsEndDot(nextNode)) {
             // If the last property ends in a number we need to add whitespace before the '.' to prevent it becoming part
             // of that number
-            val lastProperty = properties.last()
-            val needsSpace = lastProperty !is ObjectPropertyNodeImpl || lastProperty.value is NumberNode
-            outputObject + if (needsSpace) " ." else "."
+            val lastPropertyValue = (properties.last() as? ObjectPropertyNodeImpl)?.value
+            outputObject + if (lastPropertyValue is NumberNode) " ." else "."
         } else outputObject
     }
 
@@ -425,11 +389,10 @@ class ObjectNode(
 
     /**
      * Only need to explicitly end this object with a [org.kson.parser.TokenType.DOT] if the next
-     * node in this document is an [ObjectPropertyNode] that does not belong to this object,
-     * or if there is any trailing content (which means we have erroneous content after the main document)
+     * node in this document is an [ObjectPropertyNode] that does not belong to this object
      */
     private fun needsEndDot(nextNode: AstNode?): Boolean {
-        return nextNode is ObjectPropertyNode || isTrailingContent(nextNode)
+        return nextNode is ObjectPropertyNode
     }
 }
 
@@ -611,7 +574,7 @@ class ListNode(
         nextElement: AstNode?,
         compileTarget: CompileTarget
     ): String {
-        val elementValue = (element as? ListElementNodeImpl)?.value ?: return elementSource
+        val elementValue = (element as? ListElementNodeImpl)?.value
         val elementClosesItself = elementValue is ObjectNode || elementValue is ListNode
 
         return if (elementClosesItself || hasCommentsToRender(nextElement, compileTarget)) {
@@ -627,11 +590,10 @@ class ListNode(
 
     /**
     * Only need to explicitly end this list with a [org.kson.parser.TokenType.END_DASH] if the next
-    * node in this document is a [ListElementNode] that does not belong to this list, or if there
-    * is any trailing content (which means we have erroneous content after the main document)
+    * node in this document is a [ListElementNode] that does not belong to this list
     */
     private fun needsEndDash(nextNode: AstNode?):Boolean{
-        return nextNode is ListElementNode || isTrailingContent(nextNode)
+        return nextNode is ListElementNode
     }
 }
 

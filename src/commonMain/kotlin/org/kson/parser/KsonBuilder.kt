@@ -342,18 +342,15 @@ class KsonBuilder(private val tokens: List<Token>, private val ignoreErrors: Boo
                             throw ShouldNotHappenException("Token list must end in EOF")
                         }
 
+                        /**
+                         * Note that we only grab the first element here since any further children are syntactically
+                         * invalid and marked as in error by the parser
+                         */
                         val rootNode = unsafeAstCreate<KsonValueNode>(childMarkers[0]) {
                             KsonValueNodeError(it)
                         }
 
-                        val erroneousTrailingContent = childMarkers.drop(1).map {
-                            unsafeAstCreate<KsonValueNode>(it) {
-                                KsonValueNodeError(it)
-                            }
-                        }
-
                         KsonRootImpl(rootNode,
-                            erroneousTrailingContent,
                             comments,
                             eofToken.comments,
                             marker.getSourceTokens())
@@ -648,8 +645,9 @@ private class KsonMarker(private val context: MarkerBuilderContext, private val 
         // produce WHITESPACE + COMMENT lookahead tokens after the meaningful closing token;
         // we must skip past all of these to land on the actual closing token (e.g. "}").
         //
-        // Error nodes are exempt: they must retain all their tokens (including trailing
-        // whitespace) so they can faithfully reconstruct the original source.
+        // Error nodes are exempt: they retain all their tokens (including trailing
+        // whitespace) since we don't actually know what their tokens are trying to say,
+        // and trimming anything would be presumptuous and likely wrong in some scenarios
         if (elementType != ERROR) {
             while (lastTokenIndex > firstTokenIndex && Lexer.ignoredTokens.contains(context.getToken(lastTokenIndex).tokenType)) {
                 lastTokenIndex--
