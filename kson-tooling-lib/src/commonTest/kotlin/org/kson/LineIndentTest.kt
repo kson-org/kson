@@ -12,15 +12,8 @@ private const val CARET = "<caret>"
 
 class LineIndentTest {
     /**
-     * Assert that [indentForLine] gives [expected] for the line of [document] that starts with [CARET], while that line
-     * holds what follows the caret: nothing, as right after ENTER, unless the test puts something there.
-     *
-     * When [expected] is not null, also assert that [typed] at that indent gives a document that parses without errors:
-     * in particular, no deceptive-indent errors.  That holds wherever [typed] parses cleanly at some indent; where it
-     * parses at none, a syntax error elsewhere in the document rules the check out.
-     *
-     * Failures compare whole documents, with the line placed at each indent and that indent drawn visibly (`·` for a
-     * space, `→` for a tab), so a wrong indent shows as a misplaced line
+     * Assert that [indentForLine] gives [expected] for the line starting with [CARET].
+     * Where [expected] is not null, also assert that [typed] at that indent parses without error
      */
     private fun assertIndent(
         document: String,
@@ -64,8 +57,6 @@ class LineIndentTest {
 
     /** [indent] drawn visibly: `·` for a space, `→` for a tab */
     private fun drawn(indent: String): String = indent.replace(" ", "·").replace("\t", "→")
-
-    // A new entry joins an open container: align with the container's first entry
 
     @Test
     fun testPropertyAfterDashedObjectAlignsWithItsFirstProperty() {
@@ -132,8 +123,6 @@ class LineIndentTest {
         assertIndent("k: { a: 1,\n<caret>\n}", typed = "b: 2", expected = "     ")
     }
 
-    // A blank line where both a property and a list element could go: continue the innermost container
-
     @Test
     fun testBlankLineContinuesNestedListOverParentObject() {
         assertIndent(
@@ -146,8 +135,6 @@ class LineIndentTest {
         )
     }
 
-    // A container closed by an end marker: continue the container around it
-
     @Test
     fun testPropertyAfterEndDotJoinsEnclosingObject() {
         assertIndent(
@@ -159,7 +146,6 @@ class LineIndentTest {
             """.trimIndent(),
             typed = "d: 1", expected = "  "
         )
-        // the end dot on a line of its own
         assertIndent(
             """
             a:
@@ -197,8 +183,6 @@ class LineIndentTest {
             typed = "next: 1", expected = ""
         )
     }
-
-    // A new entry starts a value: indent one level past the key or dash that owns it
 
     @Test
     fun testValueOfKeyIndentsPastKey() {
@@ -239,8 +223,7 @@ class LineIndentTest {
     }
 
     @Test
-    fun testFirstEntryInDelimitersIndentsPastOwner() {
-        assertIndent("{\n<caret>\n}", typed = "a: 1", expected = "  ")
+    fun testFirstEntryAfterKeyAndOpenerIndentsPastKey() {
         assertIndent("k: {\n<caret>\n}", typed = "a: 1", expected = "  ")
         assertIndent("- k: {\n<caret>\n}", typed = "a: 1", expected = "    ")
         assertIndent("k: [\n<caret>\n]", typed = "1", expected = "  ")
@@ -249,6 +232,7 @@ class LineIndentTest {
 
     @Test
     fun testFirstEntryUnderOpenerOnItsOwnLineIndentsPastOpener() {
+        assertIndent("{\n<caret>\n}", typed = "a: 1", expected = "  ")
         assertIndent(
             """
             k:
@@ -279,8 +263,6 @@ class LineIndentTest {
     fun testFirstEntryOfDocumentIsNotIndented() {
         assertIndent("# a comment\n<caret>", typed = "a: 1", expected = "")
     }
-
-    // The line already holds content, such as text ENTER split off the previous line, or a dash typed on it
 
     @Test
     fun testSplitOffValueIndentsPastKey() {
@@ -347,8 +329,6 @@ class LineIndentTest {
         )
     }
 
-    // No opinion: the editor keeps its own indent
-
     @Test
     fun testNoOpinionInsideEmbedContent() {
         assertIndent(
@@ -369,7 +349,7 @@ class LineIndentTest {
     }
 
     @Test
-    fun testNoOpinionOnLineStartingWithClosingDelimiterOrEndMarker() {
+    fun testNoOpinionOnLineStartingWithCloser() {
         assertIndent(
             """
             k: {
@@ -415,8 +395,6 @@ class LineIndentTest {
         assertEquals(null, indentForLine(KsonTooling.parse("a: 1"), 1, IndentType.Space(2)))
         assertEquals(null, indentForLine(KsonTooling.parse("a: 1"), -1, IndentType.Space(2)))
     }
-
-    // The document as editors actually hand it over
 
     @Test
     fun testLineAlreadyHoldingEditorIndentIsTreatedAsBlank() {
@@ -481,8 +459,6 @@ class LineIndentTest {
     fun testEmptyDocument() {
         assertIndent("<caret>", typed = "a: 1", expected = "")
     }
-
-    // A syntax error elsewhere: the answer should still be right, or no opinion, but never wrong
 
     @Test
     fun testSyntaxErrorAfterTheLine() {
@@ -558,8 +534,6 @@ class LineIndentTest {
 
     @Test
     fun testNoOpinionAfterOpenerWithoutCloser() {
-        // editors usually auto-close the opener, as in testFirstEntryInDelimitersIndentsPastOwner; without a closer, the
-        // editor's own rule applies
         assertIndent("k: {\n<caret>", typed = "a: 1", expected = null)
         assertIndent("k: [\n<caret>", typed = "1", expected = null)
         assertIndent("k: <\n<caret>", typed = "- 1", expected = null)
@@ -574,7 +548,7 @@ class LineIndentTest {
     }
 
     @Test
-    fun testNoOpinionInsideListWhereOnlyPropertiesBelong() {
+    fun testNoOpinionInsideKeylessListInObject() {
         // a list without a key is not valid inside an object, so the parser can only guess where its entries go
         assertIndent(
             """
@@ -609,8 +583,6 @@ class LineIndentTest {
             expected = null
         )
     }
-
-    // A line holding a comment: KSON attaches the comment to the entry after it, and so does the formatter
 
     @Test
     fun testCommentLineGoesWithTheNextEntry() {

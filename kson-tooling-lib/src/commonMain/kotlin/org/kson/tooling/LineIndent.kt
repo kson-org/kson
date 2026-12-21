@@ -14,7 +14,9 @@ import org.kson.parser.TokenType
 import org.kson.tools.IndentType
 
 private val EMBED_PARTS = setOf(TokenType.EMBED_CONTENT, TokenType.EMBED_CLOSE_DELIM)
-private val CLOSERS = setOf(
+
+/** The tokens that end a container: its closing delimiter, or the end-dot or end-dash of an undelimited one */
+private val CONTAINER_CLOSERS = setOf(
     TokenType.CURLY_BRACE_R,
     TokenType.SQUARE_BRACKET_R,
     TokenType.ANGLE_BRACKET_R,
@@ -23,9 +25,10 @@ private val CLOSERS = setOf(
 )
 
 /**
- * A stand-in entry put on the line being indented, so the parser can tell us which container that entry joins.
- * Each is the smallest complete entry of its kind: it has a value, fits on one line, and opens or closes nothing,
- * so it cannot change how the lines around it parse
+ * An entry to put on the line being indented, so that parsing will tell us which object or list that entry joins
+ *
+ * A good placeholder must be complete, fit on one line, and not open or close anything, so that it won't change how
+ * the lines around it parse
  */
 private enum class Placeholder(val text: String) {
     PROPERTY("pk: 0"),
@@ -42,13 +45,8 @@ private enum class Placeholder(val text: String) {
  * The line's current indent is ignored, so this works both for a blank line ENTER just made and for a line
  * that already has content, which editors also re-indent
  *
- * Returns null when there is no indent to suggest, because the line:
- * - is outside [document]
- * - is inside an embed block
- * - starts with a closing delimiter or end marker
- * - closes a delimiter after its entry, as in `b: 2 }`
- * - is somewhere no entry could go
- * - comes after a syntax error, such as an unclosed `{`
+ * Returns null when the line is outside [document], inside an embed block, starts with a closer, or is somewhere an
+ * entry wouldn't parse, such as after an unclosed `{`
  */
 internal fun indentForLine(document: ToolingDocument, line: Int, indentType: IndentType): String? {
     val lines = document.content.split("\n")
@@ -69,7 +67,7 @@ internal fun indentForLine(document: ToolingDocument, line: Int, indentType: Ind
             indentForLine(document, nextLine, indentType)
         }
         TokenType.LIST_DASH -> indentByPlaceholder(lines, line, indentType, listOf(Placeholder.LIST_ELEMENT))
-        in CLOSERS, in EMBED_PARTS -> null
+        in CONTAINER_CLOSERS, in EMBED_PARTS -> null
         else -> indentByPlaceholder(lines, line, indentType, listOf(Placeholder.PROPERTY))
     }
 }
@@ -80,7 +78,7 @@ private fun indentByPlaceholder(lines: List<String>, line: Int, indentType: Inde
     return indentFor(landing, lines, indentType)
 }
 
-private fun land(lines: List<String>, line: Int, placeholder: Placeholder): Landing? {
+private fun land(lines: List<String>, line: Int, placeholder: Placeholder): PlaceholderLanding? {
     val linesWithPlaceholder = lines.toMutableList()
     linesWithPlaceholder[line] = placeholder.text
     val parsed = KsonCore.parseToAst(linesWithPlaceholder.joinToString("\n"), CoreCompileConfig(ignoreErrors = true))
@@ -89,18 +87,18 @@ private fun land(lines: List<String>, line: Int, placeholder: Placeholder): Land
     return if (isErrorAtOrBeforeLine(root, line)) null else findLanding(root, line)
 }
 
-private class Landing(
-    val entry: AstNode,       // the placeholder's own entry
-    val container: AstNode,   // the object or list it joined
-    val owner: AstNode?,      // the entry whose value is [container], or null when [container] is the document's root
-    val depth: Int,           // how many containers enclose [container]
+private class PlaceholderLanding(
+    val entry: AstNode,
+    val container: AstNode,
+    val owner: AstNode?, // the key or dash [container] belongs to, or null at the top level
+    val depth: Int,
 )
 
-private fun findLanding(container: AstNode, line: Int, owner: AstNode? = null, depth: Int = 0): Landing? {
+private fun findLanding(container: AstNode, line: Int, owner: AstNode? = null, depth: Int = 0): PlaceholderLanding? {
     val entries = entriesOf(container) ?: return null
 
     for (entry in entries) {
-        if (entry.location.start.line == line) return Landing(entry, container, owner, depth)
+        if (entry.location.start.line == line) return PlaceholderLanding(entry, container, owner, depth)
         val value = when (entry) {
             is ObjectPropertyNodeImpl -> entry.value
             is ListElementNodeImpl -> entry.value
@@ -120,15 +118,15 @@ private fun isErrorAtOrBeforeLine(node: AstNode, line: Int): Boolean = when {
 }
 
 /**
- * The indent for the line [landing] is on.
+ * The indent for the line [landing] is on
  *
  * When the line is after another entry in an object or list, match the first entry's indentation. When it's the first
- * entry, indent one level past its opener (`{`, `[`, `<`) or its owner (the key or dash whose value it's in). Use the
- * opener unless there isn't one, or it's on the same line as the key, as in `k: {`.
+ * entry, indent one level past its opener (`{`, `[`, `<`) or its owner (the key or dash it belongs to). Use the
+ * opener unless there isn't one, or it's on the same line as the key, as in `k: {`
  *
- * Top-level entries have no owner, so without an opener they aren't indented.
+ * Top-level entries have no owner, so without an opener they aren't indented
  */
-private fun indentFor(landing: Landing, lines: List<String>, indentType: IndentType): String? {
+private fun indentFor(landing: PlaceholderLanding, lines: List<String>, indentType: IndentType): String? {
     val firstEntry = entriesOf(landing.container)?.first() ?: return null
     if (firstEntry === landing.entry) {
         val owner = landing.owner
@@ -138,9 +136,9 @@ private fun indentFor(landing: Landing, lines: List<String>, indentType: IndentT
             owner is ObjectPropertyNodeImpl && opener.location.start.line == owner.location.start.line -> owner
             else -> opener
         }
-        return whitespaceBefore(lines[anchor.location.start.line], anchor.location.start.column) + indentType.indentString
+        return whitespaceBefore(anchor, lines) + indentType.indentString
     }
-    return whitespaceBefore(lines[firstEntry.location.start.line], firstEntry.location.start.column)
+    return whitespaceBefore(firstEntry, lines)
 }
 
 private fun entriesOf(node: AstNode): List<AstNode>? = when (node) {
@@ -155,6 +153,8 @@ private fun isDelimited(container: AstNode): Boolean = when (container) {
     else -> false
 }
 
-/** Whitespace as wide as the first [column] characters of [lineText], keeping its tabs */
-private fun whitespaceBefore(lineText: String, column: Int): String =
-    lineText.take(column).map { if (it == '\t') '\t' else ' ' }.joinToString("")
+/** Whitespace that aligns a new line under [node], keeping tabs and converting everything else to spaces */
+private fun whitespaceBefore(node: AstNode, lines: List<String>): String {
+    val start = node.location.start
+    return lines[start.line].take(start.column).map { if (it == '\t') '\t' else ' ' }.joinToString("")
+}
