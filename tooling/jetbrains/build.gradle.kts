@@ -23,6 +23,7 @@ repositories {
 
 dependencies {
     implementation(project(":"))
+    implementation(project(":kson-tooling-lib"))
     testImplementation("junit:junit:4.13.2")
 
     intellijPlatform {

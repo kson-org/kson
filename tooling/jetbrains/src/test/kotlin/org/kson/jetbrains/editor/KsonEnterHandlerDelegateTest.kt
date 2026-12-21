@@ -282,6 +282,18 @@ class KsonEnterHandlerDelegateTest : BasePlatformTestCase() {
         )
     }
 
+    fun testEnterAfterDashedObject() {
+        doTest(
+            """
+            - one: val<caret>
+            """.trimIndent(),
+            """
+            - one: val
+              <caret>
+            """.trimIndent()
+        )
+    }
+
     fun testNestedMixedBrackets() {
         doTest(
             """
