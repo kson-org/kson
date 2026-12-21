@@ -41,7 +41,8 @@ object KsonCore {
         val messageSink = MessageSink()
         val tokens = Lexer(
             source,
-            // we tokenize gapFree when we are errorTolerant so that error nodes can reconstruct their whitespace
+            // error-tolerant parses serve tooling, which needs every token, including whitespace and comments, for
+            // features like semantic tokens and comment folding
             gapFree = coreCompileConfig.ignoreErrors
         ).tokenize()
 

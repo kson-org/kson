@@ -10,6 +10,7 @@ import {CommandParameters, isValidCommand} from './CommandParameters.js';
 import {FormatOptions, IndentType} from 'kson';
 import {formattingStyleFromId} from '../formattingStyle.js';
 import {KsonDocument} from "../document/KsonDocument.js";
+import {KsonTooling, DiagnosticSeverity} from 'kson-tooling';
 
 /**
  * Base class for command execution in the KSON Language Server.
@@ -94,10 +95,20 @@ export abstract class CommandExecutorBase {
     protected abstract executeRemoveSchema(commandArgs: CommandParameters[CommandType.REMOVE_SCHEMA]): Promise<any>;
 
     /**
-     * Execute the format command
+     * Execute the format command. Only documents without errors can be formatted, so for a document with errors,
+     * show the user a warning rather than seeming to ignore them.
      */
     protected async executeFormat(documentUri: string, document: KsonDocument, formattingOptions: FormatOptions): Promise<void> {
         try {
+            const hasErrors = KsonTooling.getInstance()
+                .validateDocument(document.getToolingDocument(), null)
+                .asJsReadonlyArrayView()
+                .some(message => message.severity === DiagnosticSeverity.ERROR);
+            if (hasErrors) {
+                this.connection.window.showWarningMessage('Cannot format a document with errors.');
+                return;
+            }
+
             const edits = this.formattingService.formatDocument(document, formattingOptions);
 
             const workspaceEdit: ApplyWorkspaceEditParams = {

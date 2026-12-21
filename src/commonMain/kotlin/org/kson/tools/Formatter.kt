@@ -6,7 +6,6 @@ import org.kson.parser.Lexer
 import org.kson.parser.Token
 import org.kson.parser.TokenType
 import org.kson.ast.AstNode
-import org.kson.ast.EmbedBlockResolution
 import org.kson.ast.resolveEmbedBlocks
 import org.kson.parser.TokenType.*
 import org.kson.parser.behavior.embedblock.EmbedBlockIndent
@@ -16,25 +15,20 @@ import org.kson.value.navigation.json_pointer.JsonPointerGlob
 /**
  * Format the given KSON source according to [formatterConfig]
  *
- * @param ksonSource the KSON to format
+ * @param ksonSource the KSON to format. Note: only error-free [ksonSource] is formatted
  * @param formatterConfig the [KsonFormatterConfig] to apply when formatting
+ * @return the formatted KSON, or [ksonSource] itself if it has errors
  */
 fun format(ksonSource: String, formatterConfig: KsonFormatterConfig = KsonFormatterConfig()): String {
-    if (ksonSource.isBlank()) return ""
+    val astParseResult = parseToAst(ksonSource)
+    val ksonValue = astParseResult.ksonValue ?: return ksonSource
 
-    val astParseResult = parseToAst(ksonSource, CoreCompileConfig(ignoreErrors = true))
+    val embedBlockResolution = resolveEmbedBlocks(ksonValue, formatterConfig.embedBlockRules)
 
-    val ksonValue = astParseResult.ksonValue
-    val embedBlockResolution = if (formatterConfig.embedBlockRules.isNotEmpty() && ksonValue != null) {
-        resolveEmbedBlocks(ksonValue, formatterConfig.embedBlockRules)
-    } else {
-        EmbedBlockResolution.EMPTY
-    }
-
-    return KsonParseResult(
-        astParseResult,
+    return astParseResult.ast.toSource(
+        AstNode.Indent(formatterConfig.indentType),
         CompileTarget.Kson(preserveComments = true, formatterConfig, embedBlockResolution)
-    ).kson ?: ksonSource
+    )
 }
 
 enum class FormattingStyle {

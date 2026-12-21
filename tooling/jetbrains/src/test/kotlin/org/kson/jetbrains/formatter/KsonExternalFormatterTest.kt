@@ -11,7 +11,6 @@ import com.intellij.psi.codeStyle.CodeStyleManager
 import com.intellij.psi.codeStyle.CodeStyleSettings
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import junit.framework.TestCase
-import org.kson.tools.format
 import org.kson.jetbrains.KsonLanguage
 import org.kson.jetbrains.file.KsonFileType
 
@@ -119,8 +118,8 @@ class KsonExternalFormatterTest : BasePlatformTestCase() {
             """
                 list:
                         - 1
-                - 2
-                    - 3
+                        -   2
+                        - 3
             """.trimIndent(),
             """
               list:
@@ -149,8 +148,8 @@ class KsonExternalFormatterTest : BasePlatformTestCase() {
             """
                 list:
                         - first
-                    - second
-                            - third
+                        -   second
+                        - third
             """.trimIndent(),
             """
                 list:
@@ -184,8 +183,8 @@ class KsonExternalFormatterTest : BasePlatformTestCase() {
             """
                 list:
                         - first
-                    - second
-                            - third
+                        -   second
+                        - third
             """.trimIndent(),
             """
                 ${'\t'}list:
