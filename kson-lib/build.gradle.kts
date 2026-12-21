@@ -1,4 +1,4 @@
-import nl.ochagavia.krossover.gradle.ReturnTypeMapping
+import org.kson.krossover.gradle.ReturnTypeMapping
 import org.kson.BinaryArtifactPaths
 import org.gradle.internal.os.OperatingSystem
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -17,7 +17,7 @@ plugins {
     kotlin("multiplatform")
     id("com.vanniktech.maven.publish") version "0.37.0"
     id("org.jetbrains.dokka") version "2.2.0"
-    id("nl.ochagavia.krossover") version "1.0.8"
+    id("org.kson.krossover") version "1.0.9"
 }
 
 repositories {
