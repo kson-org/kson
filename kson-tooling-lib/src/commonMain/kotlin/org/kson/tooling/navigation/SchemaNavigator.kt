@@ -207,12 +207,13 @@ internal class SchemaNavigator(
     }
 
     /**
-     * The schema validation applies to the item at [index] of an array [arraySchema] describes: the tuple's own
-     * schema for an index the tuple covers, `additionalItems` past it, or a single `items` schema at any index.  Null
-     * when none applies, as without `items`.
+     * The schema Draft 7 validation applies to the item at [index] of an array [arraySchema] describes: the tuple's
+     * own schema for an index the tuple covers, `additionalItems` past it, or a single `items` schema at any index.
+     * Null when none applies, as without `items`.
      *
      * Validation applies the same rule in core's `PrefixItems` and `Items`.
      */
+    // schema todo this reads Draft 7's `items`, so it misses the `prefixItems` of a Draft 2020-12 schema
     private fun itemSchema(arraySchema: KsonObject, index: Int): KsonValue? {
         val items = arraySchema.propertyLookup["items"]
         val tuple = items as? KsonList ?: return items

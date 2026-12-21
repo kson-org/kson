@@ -16,7 +16,8 @@ fun schemaTestSuiteExclusions(): Map<SchemaDraft, Set<String>> = mapOf(
         bignumTests +
         multipleOfToleranceTests +
         contentTests,
-    SchemaDraft.DRAFT_2020_12 to sharedFormatAssertionTests +
+    SchemaDraft.DRAFT_2020_12 to historicDraftRefTests +
+        sharedFormatAssertionTests +
         draft2020_12OnlyFormatAssertionTests +
         dynamicRefTests +
         unevaluatedTests +
@@ -42,6 +43,14 @@ private val futureDraftRefTests = setOf(
 /** As [prefixItemsTests], for the Draft 7 test that refers to a Draft 2020-12 document using `prefixItems` */
 private val crossDraftPrefixItemsTests = setOf(
     "optional/cross-draft::refs to future drafts are processed as future drafts (2020)::first item not a string is invalid"
+)
+
+/**
+ * KSON has no Draft 2019-09, so the Draft 2019-09 document this test refers to is read in the root's Draft 2020-12,
+ * which applies its `prefixItems`
+ */
+private val historicDraftRefTests = setOf(
+    "optional/cross-draft::refs to historic drafts are processed as historic drafts (2019)::first item not a string is valid"
 )
 
 /** These expect `format` to be asserted, but KSON treats `format` as an annotation only */
@@ -603,6 +612,7 @@ private val unevaluatedTests = setOf(
     "unevaluatedItems::unevaluatedItems with nested tuple (prefixItems)::with unevaluated items",
     "unevaluatedItems::unevaluatedItems with not (prefixItems)::with unevaluated items",
     "unevaluatedItems::unevaluatedItems with oneOf (prefixItems)::with no unevaluated items",
+    "unevaluatedItems::unevaluatedItems with oneOf (prefixItems)::with unevaluated items",
     "unevaluatedItems::unevaluatedItems with tuple (prefixItems)::with unevaluated items",
     "unevaluatedProperties::Evaluated properties collection needs to consider instance location with additionalProperties::with an unevaluated property that exists at another location",
     "unevaluatedProperties::Evaluated properties collection needs to consider instance location with patternProperties::with an unevaluated property that exists at another location",

@@ -1,5 +1,6 @@
 package org.kson.schema.readers
 
+import org.kson.parser.messages.Message
 import org.kson.parser.messages.MessageType.*
 import org.kson.schema.JsonSchema
 import org.kson.schema.Subschema
@@ -45,10 +46,10 @@ internal object TypeReader : KeywordReader {
         return when (val type = reading["type"]) {
             null -> emptyList()
             is KsonString -> listOf(Type(listOf(type.value)))
-            is KsonList -> listOf(Type(type.elements.mapNotNull { element ->
-                if (element !is KsonString) reading.error(element.location, SCHEMA_TYPE_ARRAY_ENTRY_ERROR.create())
-                (element as? KsonString)?.value
-            }))
+            is KsonList -> {
+                val types = stringEntries(type, reading, SCHEMA_TYPE_ARRAY_ENTRY_ERROR.create()).map { it.value }
+                listOf(Type(types))
+            }
             else -> {
                 reading.error(type.location, SCHEMA_TYPE_TYPE_ERROR.create())
                 emptyList()
@@ -113,6 +114,26 @@ internal object ItemsAndAdditionalItemsReader : KeywordReader {
     }
 }
 
+/** Reads `prefixItems`, a list of schemas for the leading items, and `items`, a schema for the items after them */
+internal object PrefixItemsAndItemsReader : KeywordReader {
+    override fun read(reading: SchemaReading): List<Keyword> {
+        val prefixItems = when (val value = reading["prefixItems"]) {
+            null -> null
+            is KsonList ->
+                PrefixItems(value.elements.indices.map { reading.subschema(path("prefixItems", it.toString())) })
+            else -> {
+                reading.error(value.location, SCHEMA_ARRAY_REQUIRED.create("prefixItems"))
+                null
+            }
+        }
+        val items = if ("items" in reading) reading.jsonSchema(path("items"))?.let { Items(it, prefixItems) } else null
+        return listOfNotNull(prefixItems, items)
+    }
+
+    override fun subschemaPaths(properties: Map<String, KsonValue>): List<List<ReferenceToken>> =
+        schemasInList(properties, "prefixItems") + schemaAt(properties, "items")
+}
+
 internal object UniqueItemsReader : KeywordReader {
     override fun read(reading: SchemaReading): List<Keyword> {
         val uniqueItems = reading["uniqueItems"] ?: return emptyList()
@@ -166,12 +187,7 @@ internal object RequiredReader : KeywordReader {
             reading.error(required.location, SCHEMA_ARRAY_REQUIRED.create("required"))
             return emptyList()
         }
-        return listOf(Required(required.elements.mapNotNull { element ->
-            if (element !is KsonString) {
-                reading.error(element.location, SCHEMA_STRING_ARRAY_ENTRY_ERROR.create("required"))
-            }
-            element as? KsonString
-        }))
+        return listOf(Required(stringEntries(required, reading, SCHEMA_STRING_ARRAY_ENTRY_ERROR.create("required"))))
     }
 }
 
@@ -203,7 +219,8 @@ internal object DependenciesReader : KeywordReader {
         val dependentRequired = mutableMapOf<String, Set<KsonString>>()
         dependencies.propertyLookup.forEach { (name, value) ->
             if (value is KsonList) {
-                dependentRequired[name] = requiredDependencies(value, reading)
+                val notAString = SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED.create("dependencies")
+                dependentRequired[name] = stringEntries(value, reading, notAString).toSet()
             } else {
                 reading.jsonSchema(path("dependencies", name))?.let { dependentSchemas[name] = it }
             }
@@ -214,12 +231,30 @@ internal object DependenciesReader : KeywordReader {
     override fun subschemaPaths(properties: Map<String, KsonValue>): List<List<ReferenceToken>> =
         (properties["dependencies"] as? KsonObject)?.propertyLookup.orEmpty()
             .filterValues { it !is KsonList }.keys.map { path("dependencies", it) }
-
-    private fun requiredDependencies(names: KsonList, reading: SchemaReading): Set<KsonString> =
-        names.elements.mapNotNullTo(mutableSetOf()) { element ->
-            if (element !is KsonString) {
-                reading.error(element.location, SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED.create())
-            }
-            element as? KsonString
-        }
 }
+
+internal object DependentRequiredReader : KeywordReader {
+    override fun read(reading: SchemaReading): List<Keyword> {
+        val dependentRequired = reading["dependentRequired"] ?: return emptyList()
+        if (dependentRequired !is KsonObject) {
+            reading.error(dependentRequired.location, SCHEMA_OBJECT_REQUIRED.create("dependentRequired"))
+            return emptyList()
+        }
+        val byProperty = dependentRequired.propertyLookup.mapNotNull { (name, names) ->
+            if (names !is KsonList) {
+                reading.error(names.location, SCHEMA_DEPENDENT_REQUIRED_LIST_REQUIRED.create())
+                return@mapNotNull null
+            }
+            val notAString = SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED.create("dependentRequired")
+            name to stringEntries(names, reading, notAString).toSet()
+        }
+        return listOf(DependentRequired(byProperty.toMap()))
+    }
+}
+
+/** The entries of [list] that are strings.  Each other entry is reported as [notAString] and left out. */
+private fun stringEntries(list: KsonList, reading: SchemaReading, notAString: Message): List<KsonString> =
+    list.elements.mapNotNull { element ->
+        if (element !is KsonString) reading.error(element.location, notAString)
+        element as? KsonString
+    }

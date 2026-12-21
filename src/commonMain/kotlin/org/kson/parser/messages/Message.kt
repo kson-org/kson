@@ -477,11 +477,21 @@ enum class MessageType(
     },
     SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
+            return listOf("Schema Property Name")
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            val schemaPropertyName = parsedArgs.getArg("Schema Property Name")
+            return "Property names in a \"$schemaPropertyName\" list must be strings"
+        }
+    },
+    SCHEMA_DEPENDENT_REQUIRED_LIST_REQUIRED(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
             return emptyList()
         }
 
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
-            return "Property names in a \"dependencies\" list must be strings"
+            return "Each entry of \"dependentRequired\" must be a list of property names"
         }
     },
     SCHEMA_EMPTY_SCHEMA(MessageSeverity.ERROR) {
