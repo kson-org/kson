@@ -1,5 +1,6 @@
 package org.kson
 
+import org.kson.tooling.KsonTooling
 import org.kson.tooling.indentForLine
 import org.kson.tools.IndentType
 import kotlin.test.Test
@@ -42,7 +43,7 @@ class LineIndentTest {
             assertTrue(messages.isEmpty(), "expected indent should give a clean parse of:\n$typedDocument\nbut got: $messages")
         }
 
-        val actual = indentForLine(document.replace(CARET, ""), line, indentType)
+        val actual = indentForLine(KsonTooling.parse(document.replace(CARET, "")), line, indentType)
 
         val shown = lines.map { it.removeSuffix("\r") }
         fun render(indent: String?): String =
@@ -405,8 +406,8 @@ class LineIndentTest {
 
     @Test
     fun testNoOpinionForLineOutsideDocument() {
-        assertEquals(null, indentForLine("a: 1", 1, IndentType.Space(2)))
-        assertEquals(null, indentForLine("a: 1", -1, IndentType.Space(2)))
+        assertEquals(null, indentForLine(KsonTooling.parse("a: 1"), 1, IndentType.Space(2)))
+        assertEquals(null, indentForLine(KsonTooling.parse("a: 1"), -1, IndentType.Space(2)))
     }
 
     // The document as editors actually hand it over

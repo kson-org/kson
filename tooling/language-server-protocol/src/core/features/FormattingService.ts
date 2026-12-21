@@ -22,7 +22,7 @@ export class FormattingService {
      */
     indentLine(document: KsonDocument, line: number, options: FormattingOptions): TextEdit[] {
         const indent = KsonTooling.getInstance().indentForLine(
-            document.getText(), line, options.insertSpaces, options.tabSize
+            document.getToolingDocument(), line, options.insertSpaces, options.tabSize
         );
         const lineText = document.getText(Range.create(line, 0, line + 1, 0));
         const currentIndent = lineText.match(/^[ \t]*/)![0];

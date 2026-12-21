@@ -359,14 +359,14 @@ object KsonTooling {
      * The whitespace to put before the content of [line], or null to leave the line as the editor has it.
      * See [org.kson.tooling.indentForLine]
      *
-     * @param content The document's text
+     * @param document The pre-parsed KSON document
      * @param line Zero-based line number
      * @param insertSpaces Whether the editor indents with spaces rather than tabs
      * @param tabSize The number of spaces in one indent, when [insertSpaces] is true
      */
-    fun indentForLine(content: String, line: Int, insertSpaces: Boolean, tabSize: Int): String? {
+    fun indentForLine(document: ToolingDocument, line: Int, insertSpaces: Boolean, tabSize: Int): String? {
         val indentType = if (insertSpaces) IndentType.Space(tabSize) else IndentType.Tab()
-        return indentForLine(content, line, indentType)
+        return indentForLine(document, line, indentType)
     }
 
     /**

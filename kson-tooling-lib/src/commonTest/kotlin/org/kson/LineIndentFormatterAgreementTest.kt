@@ -1,5 +1,6 @@
 package org.kson
 
+import org.kson.tooling.KsonTooling
 import org.kson.tooling.indentForLine
 import org.kson.tools.FormattingStyle
 import org.kson.tools.IndentType
@@ -130,7 +131,7 @@ class LineIndentFormatterAgreementTest {
      * [indentForLine] gives it; null where [indentForLine] has no opinion
      */
     private fun existingLineCheck(lines: List<String>, line: Int): Pair<String, String>? {
-        val indent = indentForLine(lines.joinToString("\n"), line, twoSpaces) ?: return null
+        val indent = indentForLine(KsonTooling.parse(lines.joinToString("\n")), line, twoSpaces) ?: return null
         val content = lines[line].trim()
         val current = lines[line].takeWhile { it == ' ' }
         return render(lines, line, current, content, insert = false) to render(lines, line, indent, content, insert = false)
@@ -143,8 +144,8 @@ class LineIndentFormatterAgreementTest {
      * of this kind cannot go at that indent, as the formatter has nothing to say about a document that does not parse
      */
     private fun typedEntryChecks(lines: List<String>, newLine: Int, typed: String): List<Pair<String, String>> {
-        val afterEnter = indentForLine(withLine(lines, newLine, ""), newLine, twoSpaces)
-        val onceTyped = indentForLine(withLine(lines, newLine, typed), newLine, twoSpaces)
+        val afterEnter = indentForLine(KsonTooling.parse(withLine(lines, newLine, "")), newLine, twoSpaces)
+        val onceTyped = indentForLine(KsonTooling.parse(withLine(lines, newLine, typed)), newLine, twoSpaces)
         return listOfNotNull(afterEnter, onceTyped).distinct().mapNotNull { indent ->
             val placed = withLine(lines, newLine, indent + typed)
             if (!parsesCleanly(placed)) return@mapNotNull null

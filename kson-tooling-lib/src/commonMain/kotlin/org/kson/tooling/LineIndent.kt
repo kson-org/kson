@@ -10,7 +10,6 @@ import org.kson.ast.ListElementNodeImpl
 import org.kson.ast.ListNode
 import org.kson.ast.ObjectNode
 import org.kson.ast.ObjectPropertyNodeImpl
-import org.kson.parser.Lexer
 import org.kson.parser.TokenType
 import org.kson.tools.IndentType
 
@@ -34,7 +33,7 @@ private enum class Placeholder(val text: String) {
 }
 
 /**
- * The whitespace to put before the content of [line] (zero-based) in [source], so that an entry there sits
+ * The whitespace to put before the content of [line] (zero-based) in [document], so that an entry there sits
  * where KSON's indent rules and the formatter expect it
  *
  * [indentType] is the indent added when the line starts a new level. Otherwise, the indent is copied
@@ -44,36 +43,30 @@ private enum class Placeholder(val text: String) {
  * that already has content, which editors also re-indent
  *
  * Returns null when there is no indent to suggest, because the line:
- * - is outside [source]
+ * - is outside [document]
  * - is inside an embed block
  * - starts with a closing delimiter or end marker
  * - closes a delimiter after its entry, as in `b: 2 }`
  * - is somewhere no entry could go
  * - comes after a syntax error, such as an unclosed `{`
  */
-internal fun indentForLine(source: String, line: Int, indentType: IndentType): String? {
-    val lines = source.split("\n")
+internal fun indentForLine(document: ToolingDocument, line: Int, indentType: IndentType): String? {
+    val lines = document.content.split("\n")
     if (line !in lines.indices) return null
 
-    val tokens = Lexer(source, gapFree = true).tokenize()
-    val firstTokenOnLine = tokens.firstOrNull { it.lexeme.location.start.line == line }
+    val firstTokenOnLine = document.tokens.firstOrNull { it.lexeme.location.start.line == line }
 
     return when (firstTokenOnLine?.tokenType) {
         null, TokenType.EOF -> indentByPlaceholder(lines, line, indentType, listOf(Placeholder.PROPERTY, Placeholder.LIST_ELEMENT))
         TokenType.COMMENT -> {
-            // KSON assigns ownership of a comment to the next token that isn't a comment or whitespace, and the
-            // formatter indents the comment with that token's line, so we do the same. If no such token exists and the
-            // document parses, then the comment ends the document and the formatter would put it at column 0. If it
-            // doesn't parse, then the comment may be inside something left unclosed, so we have no opinion.
-            val nextToken = tokens.firstOrNull {
-                it.lexeme.location.start.line > line && it.tokenType !in setOf(
-                    TokenType.COMMENT,
-                    TokenType.WHITESPACE,
-                    TokenType.EOF
-                )
-            } ?: return if (KsonCore.parseToAst(source).hasErrors()) null else ""
+            // A comment goes with the next meaningful token. When there's no next meaningful token, the comment ends
+            // the document and goes at column 0, unless the document has errors. In that case, the comment could be
+            // inside an unclosed container. Since we can't be certain, we return `null`.
+            val nextToken = document.meaningfulTokens.firstOrNull {
+                it.lexeme.location.start.line > line && it.tokenType != TokenType.EOF
+            } ?: return if (KsonCore.parseToAst(document.content).hasErrors()) null else ""
             val nextLine = nextToken.lexeme.location.start.line
-            indentForLine(source, nextLine, indentType)
+            indentForLine(document, nextLine, indentType)
         }
         TokenType.LIST_DASH -> indentByPlaceholder(lines, line, indentType, listOf(Placeholder.LIST_ELEMENT))
         in CLOSERS, in EMBED_PARTS -> null
