@@ -787,7 +787,7 @@ class LexerTest {
     fun testStringWithControlCharacter() {
         assertTokenizesTo(
             """
-                'string with   whitespace after an illegal escape char'
+                'string with ${'\u0000'} whitespace after an illegal escape char'
             """,
             listOf(WHITESPACE, STRING_OPEN_QUOTE, STRING_CONTENT, STRING_CLOSE_QUOTE, WHITESPACE),
             testGapFreeLexing = true

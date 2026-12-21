@@ -17,7 +17,7 @@ import kotlin.test.*
 import org.kson.CoreCompileConfig
 import org.kson.KsonCore
 
-class SchemaParserTest : JsonSchemaTest {
+class SchemaReadingTest : JsonSchemaTest {
 
     /**
      * Assertion helper for testing that [source] is partially parsed by the schema parser
@@ -800,6 +800,73 @@ class SchemaParserTest : JsonSchemaTest {
     }
 
     @Test
+    fun testAnObjectOfSchemasThatIsNoObjectIsReported() {
+        val parsed = KsonCore.parseSchema("""
+            definitions: 1
+            properties: [2]
+        """.trimIndent())
+
+        assertEquals(
+            listOf(
+                "Schema property \"definitions\" must be an object" to 0,
+                "Schema property \"properties\" must be an object" to 1
+            ),
+            parsed.messages.map { it.message.toString() to it.location.start.line }
+        )
+    }
+
+    @Test
+    fun testAnEntryThatIsNoSchemaIsReportedInItsPlaceAmongTheSchemas() {
+        val parsed = KsonCore.parseSchema("""
+            patternProperties: {
+              a: { type: 1 }
+              '[': {}
+              b: { type: 2 }
+            }
+            dependencies: {
+              c: { type: 3 }
+              d: [4]
+              e: { type: 5 }
+            }
+        """.trimIndent())
+
+        assertEquals(
+            listOf(
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 1,
+                MessageType.SCHEMA_INVALID_REGEX to 2,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 3,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 6,
+                MessageType.SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED to 7,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 8
+            ),
+            parsed.messages.map { it.message.type to it.location.start.line }
+        )
+    }
+
+    @Test
+    fun testARefThatIsNoStringIsReportedFirstAndTheKeywordsBesideItApply() {
+        val parsed = KsonCore.parseSchema($$"""
+            minimum: x
+            '$id': 42
+            '$ref': 43
+            maximum: 5
+        """.trimIndent())
+
+        assertEquals(
+            listOf(
+                MessageType.SCHEMA_STRING_REQUIRED to 2,
+                MessageType.SCHEMA_STRING_REQUIRED to 1,
+                MessageType.SCHEMA_NUMBER_REQUIRED to 0
+            ),
+            parsed.messages.map { it.message.type to it.location.start.line }
+        )
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TOO_LARGE),
+            validationMessages(assertNotNull(parsed.jsonSchema), "6").map { it.message.type }
+        )
+    }
+
+    @Test
     fun testASubschemaThatIsNoSchemaConstrainsNothing() {
         val unresolved = $$"{ '$ref': '#/nope' }"
         val keywords = listOf(
@@ -877,6 +944,18 @@ class SchemaParserTest : JsonSchemaTest {
     }
 
     @Test
+    fun testAMalformedRootAndARootRefThatNamesNothingAreNotSchemas() {
+        fun rootOf(source: String) =
+            SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst(source).ksonValue))).rootSchema
+
+        val malformed = assertIs<NotASchema.Unreadable>(rootOf("42"))
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN), malformed.errors.map { it.message.type })
+        val unresolved = assertIs<NotASchema.DanglingRef>(rootOf($$"""'$ref': '#/nope'"""))
+        assertEquals("#/nope", unresolved.ref.value)
+        assertEquals(listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED), unresolved.errors.map { it.message.type })
+    }
+
+    @Test
     fun testASubschemaWhoseRefLeadsToWhatIsNoSchemaIsNotLeftOut() {
         // `contains: 42` and `if: 42` constrain nothing, while a `$ref` to `b: 42` rejects every instance
         val refToB = $$"{ '$ref': '#/definitions/b' }"
@@ -945,6 +1024,42 @@ class SchemaParserTest : JsonSchemaTest {
         val propertySchema =
             assertNotNull(KsonCore.parseSchema("properties: { p: { type: string, minimum: 3, enum: [5] } }").jsonSchema)
         assertEquals(errorOfEachKeyword, validationMessages(propertySchema, "p: 1").map { it.message.type })
+    }
+
+    @Test
+    fun testKeywordsComeInTheOrderOfTheDraftsReadersWhateverTheSchemasOrder() {
+        val root = assertIs<JsonObjectSchema>(SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst("""
+            propertyNames: true
+            dependencies: { a: {}, b: [a] }
+            additionalItems: true
+            items: [true]
+            additionalProperties: true
+            minimum: 1
+            title: 'last in the schema'
+        """.trimIndent()).ksonValue))).rootSchema)
+
+        assertEquals(
+            listOf(
+                "Title", "Minimum", "PrefixItems", "Items", "AdditionalProperties", "DependentSchemas",
+                "DependentRequired", "PropertyNames"
+            ),
+            root.keywords.map { it::class.simpleName }
+        )
+    }
+
+    @Test
+    fun testPropertiesThenPatternPropertiesThenAdditionalPropertiesAreReadInThatOrder() {
+        val parsed = KsonCore.parseSchema("""
+            additionalProperties: { type: 1 }
+            patternProperties: { a: { type: 2 } }
+            properties: { b: { type: 3 } }
+        """.trimIndent())
+
+        assertEquals(listOf(2, 1, 0), parsed.messages.map { it.location.start.line })
+        assertEquals(
+            listOf("Properties", "PatternProperties", "AdditionalProperties"),
+            assertNotNull(parsed.jsonSchema).keywords.map { it::class.simpleName }
+        )
     }
 
     @Test

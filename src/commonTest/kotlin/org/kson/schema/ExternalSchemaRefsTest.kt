@@ -28,7 +28,7 @@ class ExternalSchemaRefsTest {
 
     /** The messages from validating [source] against the schema [schemaDocumentIndex] was built for */
     private fun validationMessages(schemaDocumentIndex: SchemaDocumentIndex, source: String): List<LoggedMessage> {
-        val schema = assertNotNull(SchemaParser.parseSchemaRoot(schemaDocumentIndex, MessageSink()))
+        val schema = assertIs<JsonSchema>(schemaDocumentIndex.rootSchema)
         val messageSink = MessageSink()
         schema.validate(value(source), messageSink, SourceContext())
         return messageSink.loggedMessages()

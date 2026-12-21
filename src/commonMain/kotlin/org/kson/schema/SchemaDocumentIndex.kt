@@ -34,8 +34,9 @@ class SchemaDocumentIndex(
         fun below(tokens: List<ReferenceToken>) = DocumentPointer(document, path + tokens)
     }
 
-    private val metaSchema =
-        SchemaDocument(KsonDraft7MetaSchema.schemaValue, UriReference.parse(KsonDraft7MetaSchema.ID))
+    private val draft: Draft = Draft7
+
+    private val metaSchema = draft.metaSchema
 
     /** The root, the additional documents and the meta-schema */
     private val documents: List<SchemaDocument>
@@ -45,8 +46,8 @@ class SchemaDocumentIndex(
     /** The root of the last of [root] and [additionalDocuments] retrieved from each URI, by that URI */
     private val documentRootsByUri: Map<UriReference, DocumentPointer>
 
-    /** The value of each schema found, by its pointer */
-    private val schemas = mutableMapOf<DocumentPointer, KsonValue>()
+    /** Each schema found, by its pointer */
+    private val schemas = mutableMapOf<DocumentPointer, SchemaValue>()
 
     /** The schemas whose `$id` resolves to each URI, by that URI */
     private val schemasById = mutableMapOf<UriReference, MutableSet<DocumentPointer>>()
@@ -61,7 +62,7 @@ class SchemaDocumentIndex(
         { !isMetaSchema(it.document) },
         { it.path.size },
         { it.document },
-        { schemas.getValue(it).location.startOffset }
+        { schemas.getValue(it).value.location.startOffset }
     )
 
     /** The subschema read at each pointer so far.  Every read and write of this map locks on the map itself. */
@@ -98,7 +99,7 @@ class SchemaDocumentIndex(
      * of the subschema's [errors][Subschema.errors].
      */
     private fun readSchemaAt(pointer: DocumentPointer): Subschema =
-        readSchema(checkNotNull(valueAt(pointer)), LookupAt(pointer))
+        draft.read(checkNotNull(valueAt(pointer)), LookupAt(pointer))
 
     /** The [SchemaLookup] of the schema object at [pointer] */
     private inner class LookupAt(private val pointer: DocumentPointer) : SchemaLookup {
@@ -126,8 +127,8 @@ class SchemaDocumentIndex(
 
     /** The retrieval URIs of referenced documents that were not supplied */
     val missingDocumentUris: List<UriReference>
-        get() = schemas.mapNotNull { (pointer, schema) ->
-            val ref = keywordsOf(schema)[$$"$ref"] as? KsonString ?: return@mapNotNull null
+        get() = schemas.mapNotNull { (pointer, schemaValue) ->
+            val ref = schemaValue.ref ?: return@mapNotNull null
             val refUri = baseUriOf(pointer).resolve(ref.value)
             refUri.withoutFragment().takeIf {
                 it.toString().isNotEmpty() && schemaIdentifiedBy(refUri) == null && schemaIdentifiedBy(it) == null
@@ -153,7 +154,7 @@ class SchemaDocumentIndex(
      * refers to.  A `$ref` that doesn't resolve or leads back into the chain ends it, and becomes the result's
      * [unresolvedRef][ResolvedRef.unresolvedRef].
      *
-     * @param value The schema value that might contain a `$ref`
+     * @param value The value that might contain a `$ref`
      * @param currentBaseUri The base URI [value] is read under
      * @return The schema at the end of the chain, and the base URI it is read under
      */
@@ -161,8 +162,7 @@ class SchemaDocumentIndex(
         val followed = mutableListOf<KsonValue>()
         var current = ResolvedRef(value, currentBaseUri)
         while (true) {
-            val ref = (current.resolvedValue as? KsonObject)?.propertyLookup?.get($$"$ref") as? KsonString
-                ?: return current
+            val ref = draft.schemaValue(current.resolvedValue).ref ?: return current
             followed.add(current.resolvedValue)
             val target = when (val resolution = resolveRef(ref.value, current.resolvedValueBaseUri)) {
                 is RefResolution.Found -> resolution.target
@@ -198,7 +198,7 @@ class SchemaDocumentIndex(
     /** Returns the base URI of the value at [pointer] */
     private fun baseUriOf(pointer: DocumentPointer): UriReference =
         enclosingPointers(pointer).fold(documents[pointer.document].initialBaseUri) { baseUri, enclosing ->
-            schemas[enclosing]?.let { baseUri.withIdOf(it) } ?: baseUri
+            schemas[enclosing]?.baseUriUnder(baseUri) ?: baseUri
         }
 
     /** Returns the pointers to the values enclosing the value at [pointer], outermost first */
@@ -245,27 +245,23 @@ class SchemaDocumentIndex(
         /** Makes the value at [pointer] a schema and queues it for reading, unless it is a schema already */
         private fun register(pointer: DocumentPointer) {
             if (pointer in schemas) return
-            schemas[pointer] = checkNotNull(valueAt(pointer))
+            schemas[pointer] = draft.schemaValue(checkNotNull(valueAt(pointer)))
             unread += pointer
             awaitingEnclosingSchema.remove(pointer)?.let(unread::addAll)
             for (enclosing in enclosingPointers(pointer)) {
-                if (enclosing !in schemas && keywordsOf(checkNotNull(valueAt(enclosing)))[$$"$id"] is KsonString) {
+                if (enclosing in schemas) continue
+                if (draft.schemaValue(checkNotNull(valueAt(enclosing))).id != null) {
                     awaitingEnclosingSchema.getOrPut(enclosing, ::mutableListOf) += pointer
                 }
             }
         }
 
         private fun read(schema: DocumentPointer) {
-            val value = schemas.getValue(schema)
-            val keywords = keywordsOf(value)
+            val schemaValue = schemas.getValue(schema)
             val baseUri = baseUriOf(schema)
-            if (keywords[$$"$id"] is KsonString) identifyById(schema, baseUri.withIdOf(value))
-            (keywords[$$"$ref"] as? KsonString)?.let { follow(schema, baseUri.resolve(it.value)) }
-            for ((keyword, keywordValue) in keywords) {
-                for (tokens in subschemaTokensOf(keyword, keywordValue)) {
-                    register(schema.below((listOf(keyword) + tokens).map(::ReferenceToken)))
-                }
-            }
+            if (schemaValue.id != null) identifyById(schema, schemaValue.baseUriUnder(baseUri))
+            schemaValue.ref?.let { follow(schema, baseUri.resolve(it.value)) }
+            schemaValue.subschemaPaths.forEach { register(schema.below(it)) }
         }
 
         private fun follow(schema: DocumentPointer, refUri: UriReference) {
@@ -308,32 +304,6 @@ private fun pathTo(target: KsonValue, from: KsonValue): List<ReferenceToken>? = 
 private val SchemaDocument.initialBaseUri: UriReference
     get() = retrievalUri?.withoutFragment() ?: UriReference.parse("")
 
-/** The keywords of [schema] that apply: a string `$ref` alone, as Draft 7 ignores the keywords beside it */
-private fun keywordsOf(schema: KsonValue): Map<String, KsonValue> {
-    val keywords = (schema as? KsonObject)?.propertyLookup.orEmpty()
-    val ref = keywords[$$"$ref"]
-    return if (ref is KsonString) mapOf($$"$ref" to ref) else keywords
-}
-
-/**
- * Returns the JSON Pointer tokens from [keywordValue] to each subschema in it, if [keyword] is one of Draft 7's
- * subschema keywords.  The tokens are empty when [keywordValue] is itself the subschema.
- */
-private fun subschemaTokensOf(keyword: String, keywordValue: KsonValue): List<List<String>> {
-    val properties = (keywordValue as? KsonObject)?.propertyLookup.orEmpty()
-    val elements = (keywordValue as? KsonList)?.elements.orEmpty()
-    return when (keyword) {
-        "properties", "patternProperties", "definitions" -> properties.keys.map { listOf(it) }
-        // a dependency is either a schema or a list of required property names
-        "dependencies" -> properties.filterValues { it !is KsonList }.keys.map { listOf(it) }
-        "allOf", "anyOf", "oneOf" -> elements.indices.map { listOf(it.toString()) }
-        "items" -> if (keywordValue is KsonList) elements.indices.map { listOf(it.toString()) } else listOf(emptyList())
-        "additionalItems", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else" ->
-            listOf(emptyList())
-        else -> emptyList()
-    }
-}
-
 /**
  * The schema at the end of [path] with the base URI it is read under, or this schema when [path] is empty.  Each value
  * in [path] sits directly inside the one before it, the first directly inside this schema.
@@ -342,14 +312,16 @@ fun ResolvedRef.descend(path: List<KsonValue>): ResolvedRef = path.fold(this) { 
     ResolvedRef(value, parent.resolvedValueBaseUri.withIdOf(parent.resolvedValue))
 }
 
+/** The base URI for [schema]'s keywords when [schema] is read under this URI by Draft 7 */
+// schema todo this hardcodes Draft 7 instead of the index's draft
+fun UriReference.withIdOf(schema: KsonValue): UriReference = Draft7.schemaValue(schema).baseUriUnder(this)
+
 /**
- * The base URI for [schema]'s keywords when [schema] is read under this URI: [schema]'s `$id` resolved against this
- * URI, or this URI when [schema] has no `$id` that applies
+ * Returns the base URI of this schema's keywords under [uri]: its `$id` resolved against [uri], or [uri] when it
+ * has none
  */
-fun UriReference.withIdOf(schema: KsonValue): UriReference {
-    val id = keywordsOf(schema)[$$"$id"] as? KsonString ?: return this
-    return resolve(id.value).withoutEmptyFragment()
-}
+private fun SchemaValue.baseUriUnder(uri: UriReference): UriReference =
+    id?.let { uri.resolve(it.value).withoutEmptyFragment() } ?: uri
 
 /** This URI without its fragment when that is empty, as `other.json#` identifies the same schema as `other.json` */
 private fun UriReference.withoutEmptyFragment(): UriReference = if (fragment == "") withoutFragment() else this
@@ -364,7 +336,7 @@ private fun resolutionFailure(uri: UriReference): RefResolution.Failure =
 /**
  * A schema node resolved during navigation, carrying the context of how it was found.
  *
- * @param resolvedValue The schema value at this location
+ * @param resolvedValue The value at this location
  * @param resolvedValueBaseUri The base URI [resolvedValue] is read under.  Its own `$id`, if it has one, is
  *   not applied yet: whatever reads its keywords applies it first, with [withIdOf].
  * @param unresolvedRef The `$ref` [resolvedValue] holds that couldn't be followed, if any
