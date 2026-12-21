@@ -4,7 +4,6 @@ import org.kson.CoreCompileConfig
 import org.kson.KsonCore
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
-import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.keywords.Properties
 import org.kson.validation.SourceContext
@@ -12,6 +11,7 @@ import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -120,19 +120,17 @@ interface JsonSchemaTest {
         message: String? = null,
         externalSchemaSources: Map<String, String> = emptyMap()
     ): JsonSchema {
-        val messageSink = MessageSink()
         val schemaDocumentIndex = indexWithExternalDocuments(source, message, externalSchemaSources)
-        val jsonSchema = SchemaParser.parseSchemaRoot(schemaDocumentIndex, messageSink)
+        val schema = schemaDocumentIndex.rootSchema
 
-        val parseMessages = messageSink.loggedMessages()
+        val parseMessages = schema.errors
         assertTrue(
             parseMessages.isEmpty(), "Should have no error messages when parsing succeeds, got: " +
                     parseMessages.joinToString("\n") + message
         )
-        assertNotNull(jsonSchema, "Should produce a non-null schema when parsing succeeds $message")
         schemaDocumentIndex.assertNoRepeatedKeywordClasses()
 
-        return jsonSchema
+        return assertIs<JsonSchema>(schema, "Should produce a schema when parsing succeeds $message")
     }
 
     /** The schema [source] holds, indexed with the documents it references, loaded from [externalSchemaSources] */
