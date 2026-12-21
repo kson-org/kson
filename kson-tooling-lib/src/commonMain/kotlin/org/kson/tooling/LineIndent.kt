@@ -120,11 +120,13 @@ private fun isErrorAtOrBeforeLine(node: AstNode, line: Int): Boolean = when {
 }
 
 /**
- * The indent for the line [landing] is on:
- * - as the first entry at the top level -> one indent past its opener (`{`, `[`, `<`), or no indent if it has none
- * - as the first entry of a nested object or list -> one indent past its key or dash, or past its opener when the
- *   opener is on a later line
- * - after other entries -> the same indent as the first entry of its object or list
+ * The indent for the line [landing] is on.
+ *
+ * When the line is after another entry in an object or list, match the first entry's indentation. When it's the first
+ * entry, indent one level past its opener (`{`, `[`, `<`) or its owner (the key or dash whose value it's in). Use the
+ * opener unless there isn't one, or it's on the same line as the key, as in `k: {`.
+ *
+ * Top-level entries have no owner, so without an opener they aren't indented.
  */
 private fun indentFor(landing: Landing, lines: List<String>, indentType: IndentType): String? {
     val firstEntry = entriesOf(landing.container)?.first() ?: return null
@@ -132,9 +134,9 @@ private fun indentFor(landing: Landing, lines: List<String>, indentType: IndentT
         val owner = landing.owner
         val opener = landing.container.takeIf { isDelimited(it) }
         val anchor = when {
-            owner == null -> opener ?: return ""
-            opener != null && opener.location.start.line > owner.location.start.line -> opener
-            else -> owner
+            opener == null -> owner ?: return ""
+            owner is ObjectPropertyNodeImpl && opener.location.start.line == owner.location.start.line -> owner
+            else -> opener
         }
         return whitespaceBefore(lines[anchor.location.start.line], anchor.location.start.column) + indentType.indentString
     }

@@ -270,6 +270,12 @@ class LineIndentTest {
     }
 
     @Test
+    fun testFirstEntryAfterDashAndOpenerIndentsPastOpener() {
+        assertIndent("- {\n<caret>\n  }", typed = "a: 1", expected = "    ")
+        assertIndent("- <\n<caret>\n  >", typed = "- 1", expected = "    ")
+    }
+
+    @Test
     fun testFirstEntryOfDocumentIsNotIndented() {
         assertIndent("# a comment\n<caret>", typed = "a: 1", expected = "")
     }
