@@ -54,7 +54,7 @@ vm_args[0].ignoreUnrecognized = 1  # JNI_TRUE
 if lib.JNI_CreateJavaVM(jvm_ptr, ffi.cast("void **", env_ptr), vm_args) != 0:
     raise Exception("failed to load kson dynamic library")
 
-jvm = ffi.gc(jvm_ptr[0], lambda x: x[0].DestroyJavaVM(x))
+jvm = jvm_ptr[0]
 
 ###############
 # JNI Helpers #
@@ -90,6 +90,8 @@ def _delete_local_ref(env, jni_ref: Any):
     env[0].DeleteLocalRef(env, ffi.cast("jobject", jni_ref))
 
 def _delete_global_ref(jni_ref):
+    if sys.is_finalizing():
+        return  # Another finalizer may still use this reference; the process exit releases it
     with AttachedJniThread() as env:
         env[0].DeleteGlobalRef(env, ffi.cast("jobject", jni_ref))
 
