@@ -27,6 +27,7 @@ import * as path from "path";
 
 class WorkspaceConnectionStub extends ConnectionStub {
     private capturedEdits: ApplyWorkspaceEditParams | undefined;
+    readonly warnings: string[] = [];
     workspace: RemoteWorkspace;
 
     constructor() {
@@ -37,6 +38,13 @@ class WorkspaceConnectionStub extends ConnectionStub {
                 return { applied: true };
             }
         } as RemoteWorkspace;
+        this.window = {
+            showWarningMessage: (message: string) => {
+                this.warnings.push(message);
+                return Promise.resolve(undefined);
+            },
+            showErrorMessage: () => Promise.resolve(undefined)
+        } as any;
     }
 
     getCapturedEdits(): ApplyWorkspaceEditParams | undefined {
@@ -187,6 +195,19 @@ describe('KSON Command Executor', () => {
         const commandParams = buildCommandParams(CommandType.CLASSIC_FORMAT, TEST_URI, formattingStyleId(FormattingStyle.CLASSIC));
 
         await executeAndAssertCommand(content, expected, commandParams);
+    });
+
+    it('should explain when we cannot format a document due to errors', async () => {
+        openDocument('key: {\n  inner: 1\n');
+
+        const workspaceConnection = new WorkspaceConnectionStub();
+        service.connect(workspaceConnection);
+
+        const commandParams = buildCommandParams(CommandType.PLAIN_FORMAT, TEST_URI, formattingStyleId(FormattingStyle.PLAIN));
+        await workspaceConnection.executeCommandHandler(commandParams, {} as any, {} as any, undefined);
+
+        assert.strictEqual(workspaceConnection.getCapturedEdits(), undefined, 'should not change the document');
+        assert.strictEqual(workspaceConnection.warnings.length, 1, 'should warn about not formatting');
     });
 
 });
