@@ -1,6 +1,7 @@
-package org.kson.tools
+package org.kson
 
-import org.kson.KsonCore
+import org.kson.tooling.indentForLine
+import org.kson.tools.IndentType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

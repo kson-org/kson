@@ -1,4 +1,4 @@
-package org.kson.tools
+package org.kson.tooling
 
 import org.kson.CoreCompileConfig
 import org.kson.KsonCore
@@ -12,6 +12,7 @@ import org.kson.ast.ObjectNode
 import org.kson.ast.ObjectPropertyNodeImpl
 import org.kson.parser.Lexer
 import org.kson.parser.TokenType
+import org.kson.tools.IndentType
 
 private val EMBED_PARTS = setOf(TokenType.EMBED_CONTENT, TokenType.EMBED_CLOSE_DELIM)
 private val CLOSERS = setOf(
@@ -50,7 +51,7 @@ private enum class Placeholder(val text: String) {
  * - is somewhere no entry could go
  * - comes after a syntax error, such as an unclosed `{`
  */
-fun indentForLine(source: String, line: Int, indentType: IndentType): String? {
+internal fun indentForLine(source: String, line: Int, indentType: IndentType): String? {
     val lines = source.split("\n")
     if (line !in lines.indices) return null
 

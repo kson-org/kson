@@ -1,12 +1,17 @@
-package org.kson.tools
+package org.kson
 
-import org.kson.KsonCore
+import org.kson.tooling.indentForLine
+import org.kson.tools.FormattingStyle
+import org.kson.tools.IndentType
+import org.kson.tools.KsonFormatterConfig
+import org.kson.tools.format
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
  * [indentForLine] against the formatter: on documents it has already formatted, ENTER must never undo format-on-save.
+ *
  * Each test checks every line of every one of [formattedDocuments], and lists every line it gets wrong rather than
  * stopping at the first
  */
