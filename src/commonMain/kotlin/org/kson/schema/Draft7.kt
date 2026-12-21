@@ -36,7 +36,7 @@ internal object Draft7 : Draft {
         integer("maxItems", ::MaxItems),
         KeywordReader(::readUniqueItems),
         schemaHolder(::readPropertyKeywords) {
-            schemasByName(it, "properties") + schemasByName(it, "patternProperties") +
+            schemasInObject(it, "properties") + schemasInObject(it, "patternProperties") +
                 schemaAt(it, "additionalProperties")
         },
         KeywordReader(::readRequired),

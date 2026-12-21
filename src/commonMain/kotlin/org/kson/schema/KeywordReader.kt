@@ -99,13 +99,13 @@ internal fun schema(name: String, keyword: (JsonSchema) -> Keyword) = schemaHold
     { schemaAt(it, name) }
 )
 
-/** Reads [name], whose value must be an object of schemas */
+/** Reads [name], whose value must be an object of schemas.  Entries that are not schemas remain as [NotASchema]s. */
 internal fun schemaMap(name: String, keyword: (Map<KsonString, Subschema>) -> Keyword) = schemaHolder(
     { reading -> listOfNotNull(readSchemaMap(reading, name)?.let(keyword)) },
-    { schemasByName(it, name) }
+    { schemasInObject(it, name) }
 )
 
-/** Reads [name], whose value must be a list of schemas */
+/** Reads [name], whose value must be a list of schemas.  Elements that are not schemas are skipped. */
 internal fun schemaList(name: String, keyword: (List<JsonSchema>) -> Keyword) = schemaHolder(
     { reading ->
         when (val value = reading[name]) {
@@ -152,7 +152,7 @@ internal fun readSchemaMap(reading: SchemaReading, name: String): Map<KsonString
 internal fun schemaAt(properties: Map<String, KsonValue>, name: String): List<List<ReferenceToken>> =
     if (name in properties) listOf(path(name)) else emptyList()
 
-internal fun schemasByName(properties: Map<String, KsonValue>, name: String): List<List<ReferenceToken>> =
+internal fun schemasInObject(properties: Map<String, KsonValue>, name: String): List<List<ReferenceToken>> =
     (properties[name] as? KsonObject)?.propertyLookup.orEmpty().keys.map { path(name, it) }
 
 internal fun schemasInList(properties: Map<String, KsonValue>, name: String): List<List<ReferenceToken>> =
