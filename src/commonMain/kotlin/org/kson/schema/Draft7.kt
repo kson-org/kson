@@ -44,8 +44,9 @@ internal object Draft7 : Draft() {
         schema("propertyNames", ::PropertyNames),
     )
 
-    override val metaSchema: SchemaDocument =
-        SchemaDocument(KsonDraft7MetaSchema.value, UriReference.parse(KsonDraft7MetaSchema.ID))
+    override val uri: UriReference = UriReference.parse(KsonDraft7MetaSchema.ID)
+
+    override val metaSchemas: List<SchemaDocument> = listOf(SchemaDocument(KsonDraft7MetaSchema.value, uri))
 
     /** Draft 7 ignores the keywords beside a `$ref` */
     override fun propertiesThatApply(properties: Map<String, KsonValue>): Map<String, KsonValue> {

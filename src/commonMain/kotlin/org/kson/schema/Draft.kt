@@ -5,6 +5,7 @@ import org.kson.schema.keywords.Keyword
 import org.kson.schema.keywords.Ref
 import org.kson.schema.readers.KeywordReader
 import org.kson.schema.readers.SchemaReading
+import org.kson.uri.UriReference
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonObject
 import org.kson.value.KsonString
@@ -13,7 +14,11 @@ import org.kson.value.navigation.json_pointer.ReferenceToken
 
 /** A draft of JSON Schema */
 internal abstract class Draft {
-    abstract val metaSchema: SchemaDocument
+    /** The URI that names this draft in a schema document's `$schema` */
+    abstract val uri: UriReference
+
+    /** The meta-schemas a schema can reference without supplying them */
+    abstract val metaSchemas: List<SchemaDocument>
 
     protected abstract val readers: List<KeywordReader>
 

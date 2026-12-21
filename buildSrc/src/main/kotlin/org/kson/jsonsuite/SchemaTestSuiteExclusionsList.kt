@@ -10,7 +10,8 @@ package org.kson.jsonsuite
  * names, so an id excludes its test only from the drafts it is listed for.
  */
 fun schemaTestSuiteExclusions(): Map<SchemaDraft, Set<String>> = mapOf(
-    SchemaDraft.DRAFT_7 to crossDraftRefTests +
+    SchemaDraft.DRAFT_7 to futureDraftRefTests +
+        crossDraftPrefixItemsTests +
         sharedFormatAssertionTests +
         ecmascriptRegexTests +
         bignumTests +
@@ -34,9 +35,16 @@ fun schemaTestSuiteExclusions(): Map<SchemaDraft, Set<String>> = mapOf(
         heldBackTests
 )
 
-/** KSON applies Draft 7's rules to every referenced schema document, whatever its `$schema` */
-private val crossDraftRefTests = setOf(
-    "optional/cross-draft::refs to future drafts are processed as future drafts (2019)::missing bar is invalid",
+/**
+ * KSON has no Draft 2019-09, so the Draft 2019-09 document this test refers to is read in the root's Draft 7, which
+ * ignores its `dependentRequired`
+ */
+private val futureDraftRefTests = setOf(
+    "optional/cross-draft::refs to future drafts are processed as future drafts (2019)::missing bar is invalid"
+)
+
+/** As [prefixItemsTests], for the Draft 7 test that refers to a Draft 2020-12 document using `prefixItems` */
+private val crossDraftPrefixItemsTests = setOf(
     "optional/cross-draft::refs to future drafts are processed as future drafts (2020)::first item not a string is invalid"
 )
 

@@ -11,7 +11,6 @@ import org.kson.schema.JsonSchemaTest
 import org.kson.schema.SchemaDocument
 import org.kson.schema.SchemaDocumentIndex
 import org.kson.schema.propertySchema
-import org.kson.value.KsonString
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -47,22 +46,27 @@ class RefTest : JsonSchemaTest {
         assertSame(root.definition("b"), root.refOfProperty("p").resolvedSchema())
     }
 
-    private fun reference(ref: String): KsonString = assertIs(KsonCore.parseToAst("'$ref'").ksonValue)
-
-    /** These schemas are not parsed, because Draft 7 hides the keywords beside a `$ref` */
     @Test
     fun aChainPassesOnlyThroughSchemasThatJustReference() {
-        val number = JsonObjectSchema(emptyList(), listOf(Type(listOf("number"))))
-        val titled = JsonObjectSchema(emptyList(), listOf(Ref(reference("#/number"), lazyOf(number)), Title("titled")))
-        val positive = JsonObjectSchema(
-            emptyList(),
-            listOf(Ref(reference("#/titled"), lazyOf(titled)), ExclusiveMinimum(0.0))
+        val root = rootOf(
+            $$"""
+                '$schema': 'https://json-schema.org/draft/2020-12/schema'
+                properties:
+                  titled: { '$ref': '#/$defs/titled' }
+                  positive: { '$ref': '#/$defs/positive' }
+                  negated: { '$ref': '#/$defs/negated' }
+                  .
+                '$defs':
+                  number: { type: number }
+                  titled: { '$ref': '#/$defs/number', title: titled }
+                  positive: { '$ref': '#/$defs/titled', exclusiveMinimum: 0 }
+                  negated: { '$ref': '#/$defs/titled', not: { type: number } }
+            """.trimIndent()
         )
-        val negated = JsonObjectSchema(emptyList(), listOf(Ref(reference("#/titled"), lazyOf(titled)), Not(number)))
 
-        assertSame(number, Ref(reference("#/titled"), lazyOf(titled)).resolvedSchema())
-        assertSame(positive, Ref(reference("#/positive"), lazyOf(positive)).resolvedSchema())
-        assertSame(negated, Ref(reference("#/negated"), lazyOf(negated)).resolvedSchema())
+        assertSame(root.definition("number"), root.refOfProperty("titled").resolvedSchema())
+        assertSame(root.definition("positive"), root.refOfProperty("positive").resolvedSchema())
+        assertSame(root.definition("negated"), root.refOfProperty("negated").resolvedSchema())
     }
 
     @Test

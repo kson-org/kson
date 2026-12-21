@@ -146,6 +146,7 @@ object KsonTooling {
         // Resolve the reference and return its location
         val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(parsedSchema))
         // a draft 7 `$ref` ignores the `$id` beside it, so it resolves against the base URI its holder is read under
+        // schema todo a Draft 2020-12 `$ref` resolves against the `$id` beside it, but this applies Draft 7's rule
         val pathToHolder = AstNodeWalker.nodesAlong(schemaAst, documentPointer).dropLast(1)
             .map { it.toKsonValueOrNull() ?: return emptyList() }
         val baseUri = ResolvedRef(parsedSchema, schemaDocumentIndex.rootBaseUri)
