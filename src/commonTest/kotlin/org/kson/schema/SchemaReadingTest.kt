@@ -301,6 +301,15 @@ class SchemaReadingTest : JsonSchemaTest {
     }
 
     @Test
+    fun testIntegerLengthsWrittenWithExponentsAreEnforced() {
+        // an integer written with an exponent must still be read as the integer, not dropped as a non-integer
+        assertKsonEnforcesSchema("'eleven char'", "maxLength: 1e1", false)
+        assertKsonEnforcesSchema("'ten chars!'", "maxLength: 1e1", true)
+        assertKsonEnforcesSchema("[1, 2]", "minItems: 0.3e1", false)
+        assertKsonEnforcesSchema("{a: 1}", "maxProperties: 1e400", true)
+    }
+
+    @Test
     fun testParseSchemaWithInvalidIntegerLengths() {
         assertSchemaHasValidationErrors(
             """

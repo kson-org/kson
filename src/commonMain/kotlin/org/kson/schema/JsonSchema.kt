@@ -172,18 +172,61 @@ internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
   }
 }
 
-/** The integer [ksonNumber] denotes, or `null`: JSON Schema counts a decimal like `1.0` as an integer. */
+/**
+ * The integer [ksonNumber] denotes, or `null` if it is not one.  JSON Schema counts "any number with a zero fractional
+ * part" as an integer, however it is written: `1.0`, `1e2` and `1.5e1` are all integers.
+ *
+ * An integer beyond [Long]'s range is clamped to [Long.MAX_VALUE] or [Long.MIN_VALUE].  It is still an integer for
+ * `type`, and as a length or count bound (`maxLength` and the like) it accepts exactly the instances the true value
+ * would, since no real length or count reaches [Long.MAX_VALUE].
+ */
 internal fun asSchemaInteger(ksonNumber: KsonNumber): Long? {
-  return when (ksonNumber.value) {
-    is NumberParser.ParsedNumber.Integer -> ksonNumber.value.value
-    is NumberParser.ParsedNumber.Decimal -> {
-      if (ksonNumber.value.asString.matches(allZerosDecimalRegex)) {
-        ksonNumber.value.value.toLong()
-      } else {
-        null
-      }
-    }
+  return when (val number = ksonNumber.value) {
+    is NumberParser.ParsedNumber.Integer -> number.value
+    is NumberParser.ParsedNumber.Decimal -> decimalAsSchemaInteger(number.asString)
   }
 }
 
-private val allZerosDecimalRegex = Regex(".*\\.0*")
+/**
+ * Works on the decimal's text rather than its [Double], which is exact for any precision: `1.0000000000000001` is not
+ * an integer, though as a [Double] it is `1.0`.
+ *
+ * @param decimal a valid JSON number with a fraction or exponent, its exponent marker normalized to `e`
+ */
+private fun decimalAsSchemaInteger(decimal: String): Long? {
+  val negative = decimal.startsWith('-')
+  val mantissa = decimal.removePrefix("-").substringBefore('e')
+  val wholePart = mantissa.substringBefore('.')
+  val allDigits = wholePart + mantissa.substringAfter('.', "")
+
+  // Drop leading zeros (shifting the point left with them) and trailing zeros (which leave the point where it is):
+  // what remains starts and ends with a non-zero digit, or is empty if the number is zero
+  val significantDigits = allDigits.trimStart('0').trimEnd('0')
+  if (significantDigits.isEmpty()) {
+    return 0
+  }
+  val leadingZeros = allDigits.length - allDigits.trimStart('0').length
+
+  // Where the decimal point falls in significantDigits once the exponent has moved it.  A huge exponent only needs to
+  // be big enough to move the point past every digit, so bound it to keep this arithmetic from overflowing.
+  val exponentText = decimal.substringAfter('e', "0")
+  val exponent = exponentText.toLongOrNull()?.coerceIn(-EXPONENT_BOUND, EXPONENT_BOUND)
+    ?: if (exponentText.startsWith('-')) -EXPONENT_BOUND else EXPONENT_BOUND
+  val pointPosition = wholePart.length - leadingZeros + exponent
+
+  // a non-zero digit after the point means a non-zero fractional part
+  if (pointPosition < significantDigits.length) {
+    return null
+  }
+
+  val clamped = if (negative) Long.MIN_VALUE else Long.MAX_VALUE
+  // more digits than Long.MAX_VALUE (19) is out of range, and too many to build as a string
+  if (pointPosition > Long.MAX_VALUE.toString().length) {
+    return clamped
+  }
+  val integerDigits = significantDigits + "0".repeat((pointPosition - significantDigits.length).toInt())
+  return (if (negative) "-$integerDigits" else integerDigits).toLongOrNull() ?: clamped
+}
+
+/** Larger than any digit count a document could hold, so moving the point this far puts it past every digit */
+private const val EXPONENT_BOUND = 1_000_000_000_000L

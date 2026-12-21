@@ -163,4 +163,31 @@ class TypeTest : JsonSchemaTest {
             errorMessages(propertyName = null)
         )
     }
+
+    @Test
+    fun testIntegerMatchesAnyNumberWithZeroFractionalPart() {
+        // JSON Schema's integer is "any number with a zero fractional part", however the number is written
+        for (integer in listOf("100", "1.0", "1e2", "1E2", "-1e2", "1.0e1", "1.5e1", "12.30e1", "0.05e2", "1e+2", "0e-5")) {
+            assertKsonEnforcesSchema(integer, "type: integer", true, "$integer should be an integer")
+        }
+    }
+
+    @Test
+    fun testIntegerRejectsNonZeroFractionalPart() {
+        for (nonInteger in listOf("1.5", "1e-1", "1.25e1", "-1.5e0", "5e-324")) {
+            assertKsonEnforcesSchema(nonInteger, "type: integer", false, "$nonInteger should not be an integer")
+        }
+    }
+
+    @Test
+    fun testIntegerCheckIsExactBeyondDoublePrecision() {
+        // as a Double this is exactly 1.0, but its fractional part is not zero
+        assertKsonEnforcesSchema("1.0000000000000001", "type: integer", false)
+    }
+
+    @Test
+    fun testIntegerBeyondLongRangeIsAnInteger() {
+        assertKsonEnforcesSchema("1e400", "type: integer", true)
+        assertKsonEnforcesSchema("-1e400", "type: integer", true)
+    }
 }
