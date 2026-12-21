@@ -1,4 +1,4 @@
-package org.kson.schema
+package org.kson.schema.readers
 
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
@@ -9,6 +9,10 @@ import org.kson.parser.messages.MessageType.SCHEMA_INTEGER_REQUIRED
 import org.kson.parser.messages.MessageType.SCHEMA_NUMBER_REQUIRED
 import org.kson.parser.messages.MessageType.SCHEMA_OBJECT_REQUIRED
 import org.kson.parser.messages.MessageType.SCHEMA_STRING_OR_EMBED_BLOCK_REQUIRED
+import org.kson.schema.JsonSchema
+import org.kson.schema.SchemaLookup
+import org.kson.schema.Subschema
+import org.kson.schema.asSchemaInteger
 import org.kson.schema.keywords.Keyword
 import org.kson.value.EmbedBlock
 import org.kson.value.KsonList

@@ -1,6 +1,10 @@
-package org.kson.schema
+package org.kson.schema.readers
 
 import org.kson.KsonCore
+import org.kson.schema.JsonBooleanSchema
+import org.kson.schema.RefResolution
+import org.kson.schema.SchemaLookup
+import org.kson.schema.SchemaResolution
 import org.kson.schema.keywords.Not
 import org.kson.value.KsonObject
 import org.kson.value.navigation.json_pointer.ReferenceToken
