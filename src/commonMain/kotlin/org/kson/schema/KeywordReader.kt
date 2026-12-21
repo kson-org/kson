@@ -82,10 +82,10 @@ internal fun integer(name: String, keyword: (Long) -> Keyword) = KeywordReader {
     }
 }
 
-internal fun schemaHolder(
+private fun schemaHolder(
     read: (SchemaReading) -> List<Keyword>,
     paths: (Map<String, KsonValue>) -> List<List<ReferenceToken>>
-) = object : KeywordReader {
+): KeywordReader = object : KeywordReader {
     override fun read(reading: SchemaReading) = read(reading)
     override fun subschemaPaths(properties: Map<String, KsonValue>) = paths(properties)
 }
