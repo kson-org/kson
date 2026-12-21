@@ -17,9 +17,7 @@ internal object Draft7 : Draft {
         stringOrEmbedBlock("description", ::Description),
         stringOrEmbedBlock($$"$comment", ::Comment),
         KeywordReader { reading -> listOfNotNull(reading["default"]?.let(::Default)) },
-        schemaMap("definitions") { schemas ->
-            Defs(buildMap { schemas.forEach { (name, schema) -> if (schema is JsonSchema) put(name.value, schema) } })
-        },
+        schemaMap("definitions", ::Defs),
         KeywordReader(::readType),
         number("minimum", ::Minimum),
         number("maximum", ::Maximum),

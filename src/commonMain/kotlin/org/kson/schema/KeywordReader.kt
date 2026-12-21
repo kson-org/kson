@@ -99,9 +99,14 @@ internal fun schema(name: String, keyword: (JsonSchema) -> Keyword) = schemaHold
     { schemaAt(it, name) }
 )
 
-/** Reads [name], whose value must be an object of schemas.  Entries that are not schemas remain as [NotASchema]s. */
-internal fun schemaMap(name: String, keyword: (Map<KsonString, Subschema>) -> Keyword) = schemaHolder(
-    { reading -> listOfNotNull(readSchemaMap(reading, name)?.let(keyword)) },
+/** Reads [name], whose value must be an object of schemas.  Entries that are not schemas are skipped. */
+internal fun schemaMap(name: String, keyword: (Map<String, JsonSchema>) -> Keyword) = schemaHolder(
+    { reading ->
+        val schemas = readSchemaMap(reading, name)?.mapNotNull { (propertyName, schema) ->
+            (schema as? JsonSchema)?.let { propertyName.value to it }
+        }?.toMap()
+        listOfNotNull(schemas?.let(keyword))
+    },
     { schemasInObject(it, name) }
 )
 
