@@ -4,10 +4,14 @@ import org.kson.CoreCompileConfig
 import org.kson.KsonCore
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
-import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
+import org.kson.schema.keywords.Properties
 import org.kson.validation.SourceContext
+import org.kson.value.KsonList
+import org.kson.value.KsonObject
+import org.kson.value.KsonValue
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -85,28 +89,48 @@ interface JsonSchemaTest {
     }
 
     /**
+     * Validates [ksonSource] against [schemaJson], a schema with errors of its own, and returns the messages from
+     * validating.  Parsing [schemaJson] must report errors of exactly the [expectedSchemaMessageTypes].
+     */
+    fun validateAgainstSchemaWithErrors(
+        ksonSource: String,
+        schemaJson: String,
+        expectedSchemaMessageTypes: List<MessageType>
+    ): List<LoggedMessage> {
+        val schemaParseResult = KsonCore.parseSchema(schemaJson)
+        assertEquals(
+            expectedSchemaMessageTypes,
+            schemaParseResult.messages.map { it.message.type },
+            "Parsing the schema should report these errors"
+        )
+        val jsonSchema = assertNotNull(schemaParseResult.jsonSchema, "Should produce a schema despite its errors")
+        return KsonCore.parseToAst(
+            ksonSource.trimIndent(),
+            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema)
+        ).messages
+    }
+
+    /**
      * Assertion helper for testing that [source] is successfully parsed by the schema parser
-     * (produces non-null jsonSchema) with no error messages
+     * (produces non-null jsonSchema) with no error messages, and that none of the schemas it holds has
+     * two keywords of one class
      */
     fun assertValidSchema(
         source: String,
         message: String? = null,
         externalSchemaSources: Map<String, String> = emptyMap()
     ): JsonSchema {
-        val messageSink = MessageSink()
-        val jsonSchema = SchemaParser.parseSchemaRoot(
-            indexWithExternalDocuments(source, message, externalSchemaSources),
-            messageSink
-        )
+        val schemaDocumentIndex = indexWithExternalDocuments(source, message, externalSchemaSources)
+        val schema = schemaDocumentIndex.rootSchema
 
-        val parseMessages = messageSink.loggedMessages()
+        val parseMessages = schema.errors
         assertTrue(
             parseMessages.isEmpty(), "Should have no error messages when parsing succeeds, got: " +
                     parseMessages.joinToString("\n") + message
         )
-        assertNotNull(jsonSchema, "Should produce a non-null schema when parsing succeeds $message")
+        schemaDocumentIndex.assertNoRepeatedKeywordClasses()
 
-        return jsonSchema
+        return assertIs<JsonSchema>(schema, "Should produce a schema when parsing succeeds $message")
     }
 
     /** The schema [source] holds, indexed with the documents it references, loaded from [externalSchemaSources] */
@@ -114,22 +138,41 @@ interface JsonSchemaTest {
         source: String,
         message: String?,
         externalSchemaSources: Map<String, String>
-    ): IndexedSchemaDocuments {
+    ): SchemaDocumentIndex {
         val parsedSource = KsonCore.parseToAst(source)
         val rootValue =
             assertNotNull(parsedSource.ksonValue, "Schema should parse, got: ${parsedSource.messages} $message")
         val root = SchemaDocument(rootValue)
         val documents = mutableListOf<SchemaDocument>()
-        var indexedDocuments = IndexedSchemaDocuments(root)
-        while (indexedDocuments.missingDocumentUris.isNotEmpty()) {
-            for (uri in indexedDocuments.missingDocumentUris) {
+        var schemaDocumentIndex = SchemaDocumentIndex(root)
+        while (schemaDocumentIndex.missingDocumentUris.isNotEmpty()) {
+            for (uri in schemaDocumentIndex.missingDocumentUris) {
                 val documentSource =
                     assertNotNull(externalSchemaSources[uri.toString()], "Missing schema fixture: $uri $message")
                 val documentValue = assertNotNull(KsonCore.parseToAst(documentSource).ksonValue, uri.toString())
                 documents.add(SchemaDocument(documentValue, uri))
             }
-            indexedDocuments = IndexedSchemaDocuments(root, documents)
+            schemaDocumentIndex = SchemaDocumentIndex(root, documents)
         }
-        return indexedDocuments
+        return schemaDocumentIndex
     }
+}
+
+/** The subschema of the property [name] among the `properties` of this schema */
+internal fun JsonObjectSchema.propertySchema(name: String): Subschema =
+    assertNotNull(keyword<Properties>()).byName.entries.single { (propertyName, _) -> propertyName.value == name }.value
+
+/** Asserts that no object in this index's root document, read as a schema, has two keywords of one class */
+internal fun SchemaDocumentIndex.assertNoRepeatedKeywordClasses() {
+    root.value.selfAndDescendants().forEach { value ->
+        val keywords = (schemaOf(value) as? JsonObjectSchema)?.keywords ?: return@forEach
+        val classNames = keywords.map { it::class.simpleName }
+        assertEquals(classNames.distinct(), classNames, "The schema at ${value.location} has two keywords of one class")
+    }
+}
+
+private fun KsonValue.selfAndDescendants(): Sequence<KsonValue> = sequenceOf(this) + when (this) {
+    is KsonObject -> propertyLookup.values.asSequence().flatMap { it.selfAndDescendants() }
+    is KsonList -> elements.asSequence().flatMap { it.selfAndDescendants() }
+    else -> emptySequence()
 }

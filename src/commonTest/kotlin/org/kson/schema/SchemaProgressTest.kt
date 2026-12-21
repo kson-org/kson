@@ -13,10 +13,8 @@ class SchemaProgressTest {
     private fun kson(source: String): KsonValue =
         assertNotNull(KsonCore.parseToAst(source).ksonValue, "should parse: $source")
 
-    private fun progressTowards(schema: String): SchemaProgress {
-        val node = kson(schema)
-        return SchemaProgress(node, UriReference.parse(""), IndexedSchemaDocuments(SchemaDocument(node)))
-    }
+    private fun progressTowards(schema: String): SchemaProgress =
+        SchemaProgress(SchemaDocumentIndex(SchemaDocument(kson(schema))).rootSchema)
 
     private fun locationOf(property: String, document: KsonValue) =
         (document as KsonObject).propertyLookup.getValue(property).location
@@ -37,7 +35,7 @@ class SchemaProgressTest {
     }
 
     @Test
-    fun refsAreReadUnderTheBaseUriItIsGiven() {
+    fun refsAreReadUnderTheBaseUriOfTheSchemasDocument() {
         val root = kson(
             $$"""
                 '$ref': '#/$defs/count'
@@ -47,15 +45,10 @@ class SchemaProgressTest {
             """.trimIndent()
         )
         val retrievalUri = UriReference.parse("https://example.org/root")
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, retrievalUri))
+        val progress = SchemaProgress(SchemaDocumentIndex(SchemaDocument(root, retrievalUri)).rootSchema)
 
-        val underItsRetrievalUri = SchemaProgress(root, retrievalUri, indexedDocuments)
-        assertTrue(underItsRetrievalUri.accepts(kson("3")))
-        assertTrue(underItsRetrievalUri.rejects(kson("three")))
-
-        val elsewhere = SchemaProgress(root, UriReference.parse("https://example.org/elsewhere"), indexedDocuments)
-        assertFalse(elsewhere.accepts(kson("3")))
-        assertFalse(elsewhere.rejects(kson("three")))
+        assertTrue(progress.accepts(kson("3")))
+        assertTrue(progress.rejects(kson("three")))
     }
 
     @Test

@@ -15,7 +15,7 @@ enum class MessageSeverity {
 /**
  * Instances of [Message] are created with [MessageType.create]. [Message]s can be created during Parsing or
  * post-processing. Post-processing messages are created by any of the validators, for example
- * [org.kson.validation.IndentValidator] or [org.kson.schema.JsonSchemaValidator].
+ * [org.kson.validation.IndentValidator] or [org.kson.schema.keywords.Keyword].
  *
  * Core parse messages (created during lexing/parsing) are wrapped in [CoreParseMessage] when they pass through
  * [org.kson.parser.KsonMarker.error]. All other messages from validators and post-processors remain unwrapped.

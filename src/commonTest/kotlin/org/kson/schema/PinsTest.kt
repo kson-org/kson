@@ -1,10 +1,7 @@
 package org.kson.schema
 
 import org.kson.KsonCore
-import org.kson.parser.MessageSink
-import org.kson.uri.UriReference
-import org.kson.value.KsonList
-import org.kson.value.KsonObject
+import org.kson.schema.keywords.OneOf
 import org.kson.value.KsonValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,27 +12,11 @@ class PinsTest {
     private fun kson(source: String): KsonValue =
         assertNotNull(KsonCore.parseToAst(source).ksonValue, "should parse: $source")
 
-    private fun compile(node: KsonValue, baseUri: UriReference, indexedDocuments: IndexedSchemaDocuments): JsonSchema? =
-        SchemaParser.parseSchemaElement(node, MessageSink(), baseUri, indexedDocuments)
+    private fun compiled(schema: String): JsonSchema =
+        assertIs<JsonSchema>(SchemaDocumentIndex(SchemaDocument(kson(schema))).rootSchema)
 
-    private fun compiled(schema: String): JsonSchema {
-        val node = kson(schema)
-        return assertNotNull(
-            compile(node, UriReference.parse(""), IndexedSchemaDocuments(SchemaDocument(node))),
-            "should compile: $schema"
-        )
-    }
-
-    private fun branchesOf(union: String): List<JsonSchema> {
-        val root = kson(union) as KsonObject
-        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
-        val oneOf = root.propertyLookup.getValue("oneOf") as KsonList
-        return oneOf.elements.map {
-            val baseUri =
-                ResolvedRef(root, indexedDocuments.rootBaseUri).descend(listOf(oneOf, it)).resolvedValueBaseUri
-            assertNotNull(compile(it, baseUri, indexedDocuments), "should compile: $it")
-        }
-    }
+    private fun branchesOf(union: String): List<JsonSchema> =
+        assertNotNull(assertIs<JsonObjectSchema>(compiled(union)).keyword<OneOf>()).branches
 
     private val shapes = branchesOf(
         """
@@ -122,6 +103,22 @@ class PinsTest {
         )
 
         assertNone(Pins.ofAll(branches, kson("kind: Z")), "kind" to listOf("square"))
+    }
+
+    @Test
+    fun aPropertyPinnedTwiceIsPinnedToTheValuesBothPinsAdmit() {
+        val branches = branchesOf(
+            """
+                oneOf:
+                  - properties:
+                      kind: { const: circle, enum: [circle, ellipse] }
+                  - properties:
+                      kind: { const: square }
+            """.trimIndent()
+        )
+
+        assertPinned(Pins.ofAll(branches, kson("kind: circle")), branches = listOf(0))
+        assertNone(Pins.ofAll(branches, kson("kind: ellipse")), "kind" to listOf("circle", "square"))
     }
 
     @Test
@@ -596,11 +593,19 @@ class PinsTest {
 
     @Test
     fun aRefTargetPinsByTheSameRuleAsAnInlineSchema() {
-        val typeIsNoValidator = unionWithKindRef("A: { type: string, const: circle }")
-        assertPinned(Pins.ofAll(typeIsNoValidator, kson("kind: circle")), branches = listOf(0))
+        val typeBesideConst = unionWithKindRef("A: { type: string, const: circle }")
+        assertPinned(Pins.ofAll(typeBesideConst, kson("kind: circle")), branches = listOf(0))
 
-        val twoValidators = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
-        assertCandidates(Pins.ofAll(twoValidators, kson("kind: circle")), branches = listOf(0))
+        val enumBesideMinLength = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
+        assertPinned(Pins.ofAll(enumBesideMinLength, kson("kind: circle")), branches = listOf(0))
+    }
+
+    @Test
+    fun aConstStillPinsBesideAnnotationsAndDefinitions() {
+        val besideAnnotations = unionWithKindRef(
+            "A: { title: Circle, description: round, default: circle, definitions: { d: {} }, const: circle }"
+        )
+        assertPinned(Pins.ofAll(besideAnnotations, kson("kind: circle")), branches = listOf(0))
     }
 
     @Test
@@ -772,14 +777,5 @@ class PinsTest {
         assertCandidates(Pins.ofAll(shapes, kson("circel")), branches = everyBranch)
         assertCandidates(Pins.ofAll(shapes, kson("[1, 2]")), branches = everyBranch)
         assertCandidates(Pins.ofAll(shapes, kson("%kind\n  circel\n%%")), branches = everyBranch)
-    }
-
-    @Test
-    fun aBranchThatDidNotCompilePinsNothingAndStaysACandidate() {
-        val circle = shapes.first()
-
-        assertCandidates(Pins.ofAll(listOf(null, circle), kson("kind: square")), branches = listOf(0))
-        assertPinned(Pins.ofAll(listOf(null, circle), kson("kind: circle")), branches = listOf(1))
-        assertCandidates(Pins.ofAll(listOf(null, null), kson("kind: circle")), branches = listOf(0, 1))
     }
 }

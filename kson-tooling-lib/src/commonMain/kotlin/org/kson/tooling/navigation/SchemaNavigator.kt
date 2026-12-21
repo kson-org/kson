@@ -3,7 +3,7 @@ package org.kson.tooling.navigation
 import org.kson.ast.AstNode
 import org.kson.ast.ObjectNode
 import org.kson.parser.Location
-import org.kson.schema.IndexedSchemaDocuments
+import org.kson.schema.SchemaDocumentIndex
 import org.kson.schema.ResolvedRef
 import org.kson.schema.SchemaProgress
 import org.kson.schema.withIdOf
@@ -84,7 +84,7 @@ internal val KsonValue.isFalseSchema: Boolean
  * the `then` or `else` its `if` rules out.  Without it, every branch is kept, as for an empty document.
  */
 internal class SchemaNavigator(
-    private val indexedDocuments: IndexedSchemaDocuments,
+    private val schemaDocumentIndex: SchemaDocumentIndex,
     private val incompleteRegion: Location? = null,
     private val carryDeadEnds: Boolean = false,
     private val narrow: Boolean = true
@@ -112,8 +112,8 @@ internal class SchemaNavigator(
      * ```kotlin
      * // Document path: ["users", "0", "name"]
      * // Schema navigation: properties/users → items → properties/name
-     * val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(schemaRoot))
-     * val schemaRefs = SchemaNavigator(indexedDocuments).navigate(TreePointer(JsonPointer.fromTokens(listOf("users", "0", "name"))))
+     * val schemaDocumentIndex = SchemaDocumentIndex(SchemaDocument(schemaRoot))
+     * val schemaRefs = SchemaNavigator(schemaDocumentIndex).navigate(TreePointer(JsonPointer.fromTokens(listOf("users", "0", "name"))))
      * ```
      *
      * Narrowing treats the document as authoritative: a branch is dropped where the document
@@ -126,7 +126,7 @@ internal class SchemaNavigator(
      * read in tells which it is (see [arrayIndex]).  The node reached at each level is converted with
      * [toKsonValueOrNull] to narrow by, so whatever did parse in a broken document still narrows.
      *
-     * @param documentPointer Pointer through the document's AST (e.g. from [KsonValuePathBuilder])
+     * @param documentPointer Pointer through the document's AST
      * @param documentAst Root of the document's AST, walked along [documentPointer]
      * @return List of [NavigatedSchema] containing all sub-schemas at that location (empty if not found)
      */
@@ -135,7 +135,7 @@ internal class SchemaNavigator(
         documentAst: AstNode? = null
     ): List<NavigatedSchema> {
         val rootRef = NavigatedSchema(
-            indexedDocuments.resolveRefIfPresent(indexedDocuments.root.value, indexedDocuments.rootBaseUri),
+            schemaDocumentIndex.resolveRefIfPresent(schemaDocumentIndex.root.value, schemaDocumentIndex.rootBaseUri),
             emptyList()
         )
 
@@ -202,7 +202,7 @@ internal class SchemaNavigator(
         }
 
         return stepped.map {
-            NavigatedSchema(indexedDocuments.resolveRefIfPresent(it, updatedBaseUri), ref.branchTrail)
+            NavigatedSchema(schemaDocumentIndex.resolveRefIfPresent(it, updatedBaseUri), ref.branchTrail)
         }
     }
 
@@ -211,7 +211,7 @@ internal class SchemaNavigator(
      * schema for an index the tuple covers, `additionalItems` past it, or a single `items` schema at any index.  Null
      * when none applies, as without `items`.
      *
-     * Validation applies the same rule in core's `ItemsValidator`.
+     * Validation applies the same rule in core's `PrefixItems` and `Items`.
      */
     private fun itemSchema(arraySchema: KsonObject, index: Int): KsonValue? {
         val items = arraySchema.propertyLookup["items"]
@@ -297,11 +297,11 @@ internal class SchemaNavigator(
         }
 
         (schemaObj.propertyLookup["allOf"] as? KsonList)?.elements?.forEach { branch ->
-            addBranch(indexedDocuments.resolveRefIfPresent(branch, baseUri), step = null)
+            addBranch(schemaDocumentIndex.resolveRefIfPresent(branch, baseUri), step = null)
         }
 
         conditionalBranches(schemaObj, baseUri, docVal, depth).forEach { (branch, step) ->
-            addBranch(indexedDocuments.resolveRefIfPresent(branch, baseUri), step)
+            addBranch(schemaDocumentIndex.resolveRefIfPresent(branch, baseUri), step)
         }
 
         if (addedBranches) {
@@ -325,7 +325,7 @@ internal class SchemaNavigator(
         docVal: KsonValue?,
         depth: Int
     ): List<Pair<ResolvedRef, BranchStep>> {
-        val branches = alternatives.elements.map { indexedDocuments.resolveRefIfPresent(it, baseUri) }
+        val branches = alternatives.elements.map { schemaDocumentIndex.resolveRefIfPresent(it, baseUri) }
         val openBranches = branches.indices
             .filter { docVal == null || isCompatibleWithDocument(branches[it], docVal) }
             .map { Branch.Index(it) }
@@ -348,7 +348,7 @@ internal class SchemaNavigator(
         depth: Int
     ): List<Pair<KsonValue, BranchStep>> {
         val ifCondition = schemaObj.propertyLookup["if"] ?: return emptyList()
-        val openBranches = when (evaluateIf(ifCondition, baseUri, docVal)) {
+        val openBranches = when (evaluateIf(ifCondition, docVal)) {
             IfState.MATCH -> listOf(Branch.Then)
             IfState.NO_MATCH -> listOf(Branch.Else)
             IfState.UNDETERMINED -> listOf(Branch.Then, Branch.Else)
@@ -370,14 +370,14 @@ internal class SchemaNavigator(
         ref: ResolvedRef,
         docVal: KsonValue
     ): Boolean {
-        val progress = SchemaProgress(ref.resolvedValue, ref.resolvedValueBaseUri, indexedDocuments)
+        val progress = SchemaProgress(schemaDocumentIndex.schemaOf(ref.resolvedValue))
         return !progress.rejects(docVal, forgiving = incompleteRegion)
     }
 
     /** Classify [ifCondition] against [docVal] into an [IfState]. */
-    private fun evaluateIf(ifCondition: KsonValue, baseUri: UriReference, docVal: KsonValue?): IfState {
+    private fun evaluateIf(ifCondition: KsonValue, docVal: KsonValue?): IfState {
         if (docVal == null) return IfState.UNDETERMINED
-        val progress = SchemaProgress(ifCondition, baseUri, indexedDocuments)
+        val progress = SchemaProgress(schemaDocumentIndex.schemaOf(ifCondition))
         if (progress.accepts(docVal)) return IfState.MATCH
         return if (progress.rejects(docVal, forgiving = incompleteRegion)) {
             IfState.NO_MATCH
