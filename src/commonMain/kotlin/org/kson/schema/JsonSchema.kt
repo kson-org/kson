@@ -128,14 +128,17 @@ internal class JsonObjectSchema(
     }.toMap()
 
   /** The values allowed by all of this schema's keywords that pin, or `null` if none of them pins */
-  private fun pinnedValues(): Set<KsonValue>? = keywords.mapNotNull { keyword ->
-    when (keyword) {
-      is Const -> setOf(keyword.value)
-      is Enum -> keyword.values.toSet()
-      is Ref -> (keyword.resolvedSchema() as? JsonObjectSchema)?.pinnedValues()
-      else -> null
-    }
-  }.reduceOrNull { pinned, next -> pinned intersect next }
+  private fun pinnedValues(visited: Set<JsonObjectSchema> = emptySet()): Set<KsonValue>? {
+    if (this in visited) return null
+    return keywords.mapNotNull { keyword ->
+      when (keyword) {
+        is Const -> setOf(keyword.value)
+        is Enum -> keyword.values.toSet()
+        is Ref -> (keyword.resolvedSchema() as? JsonObjectSchema)?.pinnedValues(visited + this)
+        else -> null
+      }
+    }.reduceOrNull { pinned, next -> pinned intersect next }
+  }
 
   private fun ownRequiredProperties(): Set<String> =
     keyword<Required>()?.required?.mapTo(mutableSetOf()) { it.value } ?: emptySet()

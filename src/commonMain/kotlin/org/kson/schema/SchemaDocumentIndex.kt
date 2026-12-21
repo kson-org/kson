@@ -106,7 +106,7 @@ class SchemaDocumentIndex(
         override fun subschema(path: List<ReferenceToken>) = schemaAt(pointer.below(path))
 
         override fun schemaNamedBy(ref: String): SchemaResolution {
-            val refUri = baseUriOf(pointer).resolve(ref)
+            val refUri = keywordsBaseUriOf(pointer).resolve(ref)
             val target = pointerNamedBy(refUri) ?: return SchemaResolution.Failed(resolutionFailure(refUri))
             // no lock of its own: schemaAt's cache already returns one schema per pointer
             return SchemaResolution.Found(lazy(LazyThreadSafetyMode.PUBLICATION) { schemaAt(target) })
@@ -129,7 +129,7 @@ class SchemaDocumentIndex(
     val missingDocumentUris: List<UriReference>
         get() = schemas.mapNotNull { (pointer, schemaValue) ->
             val ref = schemaValue.ref ?: return@mapNotNull null
-            val refUri = baseUriOf(pointer).resolve(ref.value)
+            val refUri = keywordsBaseUriOf(pointer).resolve(ref.value)
             refUri.withoutFragment().takeIf {
                 it.toString().isNotEmpty() && schemaIdentifiedBy(refUri) == null && schemaIdentifiedBy(it) == null
             }
@@ -201,6 +201,12 @@ class SchemaDocumentIndex(
             schemas[enclosing]?.baseUriUnder(baseUri) ?: baseUri
         }
 
+    /** Returns the base URI of the keywords of the schema at [pointer] */
+    private fun keywordsBaseUriOf(pointer: DocumentPointer): UriReference {
+        val baseUri = baseUriOf(pointer)
+        return schemas[pointer]?.baseUriUnder(baseUri) ?: baseUri
+    }
+
     /** Returns the pointers to the values enclosing the value at [pointer], outermost first */
     private fun enclosingPointers(pointer: DocumentPointer): List<DocumentPointer> =
         pointer.path.indices.map { DocumentPointer(pointer.document, pointer.path.subList(0, it)) }
@@ -258,9 +264,9 @@ class SchemaDocumentIndex(
 
         private fun read(schema: DocumentPointer) {
             val schemaValue = schemas.getValue(schema)
-            val baseUri = baseUriOf(schema)
-            if (schemaValue.id != null) identifyById(schema, schemaValue.baseUriUnder(baseUri))
-            schemaValue.ref?.let { follow(schema, baseUri.resolve(it.value)) }
+            val keywordsBaseUri = keywordsBaseUriOf(schema)
+            if (schemaValue.id != null) identifyById(schema, keywordsBaseUri)
+            schemaValue.ref?.let { follow(schema, keywordsBaseUri.resolve(it.value)) }
             schemaValue.subschemaPaths.forEach { register(schema.below(it)) }
         }
 

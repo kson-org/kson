@@ -1,7 +1,15 @@
 package org.kson.schema
 
 import org.kson.KsonCore
+import org.kson.schema.keywords.Const
+import org.kson.schema.keywords.Enum
+import org.kson.schema.keywords.Keyword
 import org.kson.schema.keywords.OneOf
+import org.kson.schema.keywords.Properties
+import org.kson.schema.keywords.Ref
+import org.kson.schema.keywords.Type
+import org.kson.value.KsonList
+import org.kson.value.KsonString
 import org.kson.value.KsonValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -617,6 +625,43 @@ class PinsTest {
         for (cycle in cycles) {
             assertCandidates(Pins.ofAll(unionWithKindRef(cycle), kson("kind: Z")), branches = listOf(0))
         }
+    }
+
+    /** A schema of [keywords], not parsed, because Draft 7 hides the keywords beside a `$ref` */
+    private fun handBuilt(vararg keywords: Keyword) = JsonObjectSchema(emptyList(), keywords.toList())
+
+    private fun string(value: String): KsonString = assertIs(kson("'$value'"))
+
+    @Test
+    fun aPropertyThatIsACycleOfRefsBesideOtherKeywordsPinsNothing() {
+        lateinit var b: JsonObjectSchema
+        val a = handBuilt(Ref(string("#/b"), lazy { b }), Type(listOf("string")))
+        b = handBuilt(Ref(string("#/a"), lazyOf(a)), Type(listOf("string")))
+        val schema = handBuilt(Properties(mapOf(string("kind") to a)))
+
+        assertEquals(emptyMap(), schema.pinnedProperties(setOf("kind")))
+    }
+
+    @Test
+    fun aCycleOfRefsBesideOtherKeywordsKeepsThePinsItPasses() {
+        val circle = string("circle")
+        lateinit var b: JsonObjectSchema
+        val a = handBuilt(Ref(string("#/b"), lazy { b }), Enum(assertIs<KsonList>(kson("[circle, square]"))))
+        b = handBuilt(Ref(string("#/a"), lazyOf(a)), Const(circle))
+        val schema = handBuilt(Properties(mapOf(string("kind") to a)))
+
+        assertEquals(mapOf("kind" to setOf<KsonValue>(circle)), schema.pinnedProperties(setOf("kind")))
+    }
+
+    @Test
+    fun aPropertyThatIsAChainOfRefsBesideOtherKeywordsPinsTheValueAtItsEnd() {
+        val circle = string("circle")
+        val end = handBuilt(Const(circle))
+        val b = handBuilt(Ref(string("#/end"), lazyOf(end)), Type(listOf("string")))
+        val a = handBuilt(Ref(string("#/b"), lazyOf(b)), Type(listOf("string")))
+        val schema = handBuilt(Properties(mapOf(string("kind") to a)))
+
+        assertEquals(mapOf("kind" to setOf<KsonValue>(circle)), schema.pinnedProperties(setOf("kind")))
     }
 
     @Test

@@ -56,23 +56,23 @@ internal object Draft7 : Draft {
 
     override fun read(value: KsonValue, lookup: SchemaLookup): Subschema = when (value) {
         is KsonBoolean -> JsonBooleanSchema(value.value)
-        is KsonObject -> readObject(value, lookup)
+        is KsonObject -> readObject(propertiesThatApply(value), lookup)
         else -> NotASchema.Unreadable(value)
     }
 
-    private fun readObject(schemaObject: KsonObject, lookup: SchemaLookup): Subschema {
-        val ref = schemaValue(schemaObject).ref
-        if (ref != null) {
-            return when (val resolution = lookup.schemaNamedBy(ref.value)) {
-                is SchemaResolution.Found -> JsonObjectSchema(emptyList(), listOf(Ref(ref, resolution.target)))
-                is SchemaResolution.Failed -> NotASchema.DanglingRef(ref, resolution.failure)
-            }
+    private fun readObject(properties: Map<String, KsonValue>, lookup: SchemaLookup): Subschema {
+        val reference = properties[$$"$ref"] as? KsonString ?: return readKeywords(properties, lookup, ref = null)
+        return when (val resolution = lookup.schemaNamedBy(reference.value)) {
+            is SchemaResolution.Found -> readKeywords(properties, lookup, Ref(reference, resolution.target))
+            is SchemaResolution.Failed -> NotASchema.DanglingRef(reference, resolution.failure)
         }
-        val properties = propertiesThatApply(schemaObject)
+    }
+
+    private fun readKeywords(properties: Map<String, KsonValue>, lookup: SchemaLookup, ref: Ref?): JsonObjectSchema {
         val keywords = mutableListOf<Keyword>()
         val errors = mutableListOf<LoggedMessage>()
         for (reader in readers) {
-            val reading = SchemaReading(properties, lookup, reader.subschemaPaths(properties).toSet())
+            val reading = SchemaReading(properties, lookup, reader.subschemaPaths(properties).toSet(), ref)
             keywords += reader.read(reading)
             errors += reading.errors
         }

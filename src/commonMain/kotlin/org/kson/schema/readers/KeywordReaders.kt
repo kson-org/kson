@@ -12,7 +12,7 @@ internal object RefReader : KeywordReader {
     override fun read(reading: SchemaReading): List<Keyword> {
         val ref = reading[$$"$ref"]
         if (ref != null && ref !is KsonString) reading.error(ref.location, SCHEMA_STRING_REQUIRED.create($$"$ref"))
-        return emptyList()
+        return listOfNotNull(reading.ref)
     }
 }
 
