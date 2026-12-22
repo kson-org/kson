@@ -82,6 +82,11 @@ tasks {
         }
     }
 
+    register<PixiExecTask>("npm_run_buildClaudeCode") {
+        command=listOf("pnpm", "run", "buildClaudeCode")
+        dependsOn(npmInstall)
+    }
+
     register<Copy>("packageReleaseVsix") {
         group = "distribution"
         description = "Copies the VSCode extension for release into the root project's release-artifacts/portable directory"
@@ -203,6 +208,8 @@ tasks {
         delete("monaco/dist-iframe")
         delete("shared/dist")
         delete("shared/node_modules")
+        delete("claude-code/dist")
+        delete("claude-code/node_modules")
         delete("demos/vanilla/node_modules")
         delete("demos/iframe/node_modules")
         delete("demos/react/node_modules")
