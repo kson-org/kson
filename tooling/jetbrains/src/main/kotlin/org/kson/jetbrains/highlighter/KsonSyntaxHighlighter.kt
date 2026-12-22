@@ -62,7 +62,7 @@ class KsonSyntaxHighlighter : SyntaxHighlighterBase() {
         KSON_COLON(KsonBundle.message("kson.syntaxHighlighter.colon")),
         KSON_COMMA(KsonBundle.message("kson.syntaxHighlighter.comma")),
         KSON_COMMENT(KsonBundle.message("kson.syntaxHighlighter.comment")),
-        KSON_END_DOT("kson.syntaxHighlighter.end-dot"),
+        KSON_END_DOT(KsonBundle.message("kson.syntaxHighlighter.end-dot")),
         KSON_DELIMITER(KsonBundle.message("kson.syntaxHighlighter.delimiter")),
         KSON_EMBED_TAG(KsonBundle.message("kson.syntaxHighlighter.embed_tag")),
         KSON_UNQUOTED_STRING(KsonBundle.message("kson.syntaxHighlighter.unquoted")),
