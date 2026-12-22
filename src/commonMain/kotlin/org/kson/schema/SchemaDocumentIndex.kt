@@ -211,7 +211,7 @@ class SchemaDocumentIndex(
         return schemaIdentifiedBy(uri.withoutFragment())?.below(pointer.tokens)?.takeIf { valueAt(it) != null }
     }
 
-    /** Returns the base URI of the value at [pointer] */
+    /** Returns the base URI the value at [pointer] is read under.  Its own `$id`, if it has one, is not applied. */
     private fun baseUriOf(pointer: DocumentPointer): UriReference =
         enclosingPointers(pointer).fold(documents[pointer.document].initialBaseUri) { baseUri, enclosing ->
             schemas[enclosing]?.baseUriUnder(baseUri) ?: baseUri
