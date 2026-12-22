@@ -14,7 +14,6 @@ import org.kson.schema.SchemaLookup
 import org.kson.schema.Subschema
 import org.kson.schema.asSchemaInteger
 import org.kson.schema.keywords.Keyword
-import org.kson.schema.keywords.Ref
 import org.kson.value.EmbedBlock
 import org.kson.value.KsonList
 import org.kson.value.KsonNumber
@@ -39,8 +38,7 @@ internal fun interface KeywordReader {
 internal class SchemaReading(
     private val properties: Map<String, KsonValue>,
     private val lookup: SchemaLookup,
-    private val declaredPaths: Set<List<ReferenceToken>>,
-    val ref: Ref?
+    private val declaredPaths: Set<List<ReferenceToken>>
 ) {
     private val messageSink = MessageSink()
 
