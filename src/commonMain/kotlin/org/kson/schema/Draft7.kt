@@ -14,7 +14,7 @@ internal object Draft7 : Draft() {
         stringOrEmbedBlock("description", ::Description),
         stringOrEmbedBlock($$"$comment", ::Comment),
         DefaultReader,
-        schemaMap("definitions", ::Defs),
+        schemaMap("definitions", ::Definitions),
         TypeReader,
         number("minimum", ::Minimum),
         number("maximum", ::Maximum),

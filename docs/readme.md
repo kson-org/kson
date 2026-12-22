@@ -571,7 +571,7 @@ KSON's status as a superset of JSON is verified by [JsonSuiteTest.kt](../src/com
 KSON supports two drafts of JSON Schema, and reads each schema in the draft its `$schema` names:
 
 - **Draft 7**: supported.
-- **Draft 2020-12**: partially supported. Not supported yet: `prefixItems`, `dependentSchemas`, `dependentRequired`, `unevaluatedItems`, `unevaluatedProperties`, `minContains`, `maxContains`, `$anchor`, `$dynamicRef`, `$dynamicAnchor` and `$vocabulary`. Draft 7's `dependencies`, which Draft 2020-12 replaced, is still read for compatibility.
+- **Draft 2020-12**: partially supported. Not supported yet: `prefixItems`, `dependentSchemas`, `dependentRequired`, `unevaluatedItems`, `unevaluatedProperties`, `minContains`, `maxContains`, `$anchor`, `$dynamicRef`, `$dynamicAnchor` and `$vocabulary`.
 
 Both are checked against the [JSON-Schema-Test-Suite](https://github.com/json-schema-org/JSON-Schema-Test-Suite) by the [generated `SchemaDraft*SuiteTest*.kt` files](../src/commonTest/kotlin/org/kson/parser/json/generated). The [suite exclusions](../buildSrc/src/main/kotlin/org/kson/jsonsuite/SchemaTestSuiteExclusionsList.kt) list what is not supported yet.
 

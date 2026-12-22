@@ -2,7 +2,7 @@ package org.kson.schema
 
 import org.kson.KsonCore
 import org.kson.parser.messages.MessageType
-import org.kson.schema.keywords.Defs
+import org.kson.schema.keywords.Definitions
 import org.kson.uri.UriReference
 import org.kson.value.KsonObject
 import org.kson.value.KsonString
@@ -907,7 +907,7 @@ class SchemaDocumentIndexTest {
         fun refChainEndOf(property: String): JsonSchema? =
             assertIs<JsonObjectSchema>(root.propertySchema(property)).ref?.resolvedSchema()
 
-        val a = root.keyword<Defs>()?.byName?.get("a")
+        val a = root.keyword<Definitions>()?.byName?.get("a")
         assertIs<JsonObjectSchema>(a)
         assertSame(a, refChainEndOf("p"))
         assertSame(a, refChainEndOf("q"))

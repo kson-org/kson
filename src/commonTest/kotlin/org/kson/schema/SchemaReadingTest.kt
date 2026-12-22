@@ -3,7 +3,7 @@ package org.kson.schema
 import org.kson.schema.keywords.Annotation
 import org.kson.schema.keywords.Comment
 import org.kson.schema.keywords.Default
-import org.kson.schema.keywords.Defs
+import org.kson.schema.keywords.Definitions
 import org.kson.schema.keywords.Description
 import org.kson.schema.keywords.PrefixItems
 import org.kson.schema.keywords.Title
@@ -937,7 +937,8 @@ class SchemaReadingTest : JsonSchemaTest {
             val parsed = KsonCore.parseSchema(source)
             assertEquals(listOf(errorType), parsed.messages.map { it.message.type }, source)
             val root = assertIs<JsonObjectSchema>(parsed.jsonSchema, source)
-            assertEquals(listOf("a", "c"), assertNotNull(root.keyword<Defs>(), source).byName.keys.toList(), source)
+            val definitions = assertNotNull(root.keyword<Definitions>(), source)
+            assertEquals(listOf("a", "c"), definitions.byName.keys.toList(), source)
         }
     }
 
@@ -1018,7 +1019,7 @@ class SchemaReadingTest : JsonSchemaTest {
         assertEquals("a comment", root.keyword<Comment>()?.value)
         assertEquals("7", root.keyword<Default>()?.value?.toDisplayString())
         assertEquals(listOf("integer", "string"), root.keyword<Type>()?.allowedTypes)
-        val defined = assertNotNull(root.keyword<Defs>()).byName.getValue("d")
+        val defined = assertNotNull(root.keyword<Definitions>()).byName.getValue("d")
         assertEquals("defined", assertIs<JsonObjectSchema>(defined).title)
     }
 

@@ -3,6 +3,7 @@ package org.kson.schema
 import org.kson.KsonCore
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
+import org.kson.schema.keywords.Definitions
 import org.kson.schema.keywords.Defs
 import org.kson.schema.keywords.Minimum
 import org.kson.schema.keywords.Ref
@@ -111,9 +112,9 @@ class Draft202012Test {
     }
 
     @Test
-    fun onlyDraft202012sKeywordsHoldSubschemas() {
+    fun definitionsAndDependenciesStillHoldSubschemasButAdditionalItemsDoesNot() {
         assertEquals(
-            setOf($$"$defs/d", "items", "dependencies/f"),
+            setOf($$"$defs/d", "definitions/e", "items", "dependencies/f"),
             paths(
                 $$"""
                     '$defs': { d: {} }
@@ -298,7 +299,7 @@ class Draft202012Test {
     }
 
     @Test
-    fun theSchemasUnderDefsAreIdentifiedAndReadButThoseUnderDefinitionsAreNot() {
+    fun theSchemasUnderDefsAndDefinitionsAreIdentifiedAndRead() {
         val root = SchemaDocument(
             value(
                 $$"""
@@ -312,14 +313,50 @@ class Draft202012Test {
                     definitions:
                       legacy:
                         '$id': 'urn:example:legacy'
+                        type: 5
                 """
             )
         )
 
         val index = SchemaDocumentIndex(root)
         assertIs<RefResolution.Found>(index.resolveRef("urn:example:current", index.rootBaseUri))
-        assertEquals(RefResolution.NotFound, index.resolveRef("urn:example:legacy", index.rootBaseUri))
-        assertEquals(listOf(MessageType.SCHEMA_NUMBER_REQUIRED), schemaErrors(root))
+        assertIs<RefResolution.Found>(index.resolveRef("urn:example:legacy", index.rootBaseUri))
+        assertEquals(listOf(MessageType.SCHEMA_NUMBER_REQUIRED, MessageType.SCHEMA_TYPE_TYPE_ERROR), schemaErrors(root))
+    }
+
+    @Test
+    fun aRefCanNameASchemaUnderDefinitionsByItsId() {
+        val schema = compile(
+            $$"""
+                '$schema': '$$draft2020Uri'
+                '$ref': 'urn:example:number'
+                definitions:
+                  number:
+                    '$id': 'urn:example:number'
+                    type: number
+            """
+        )
+
+        assertTrue(accepts(schema, "3"))
+        assertFalse(accepts(schema, "three"))
+    }
+
+    @Test
+    fun aSchemaWithBothDefsAndDefinitionsHasAKeywordForEach() {
+        val root = assertIs<JsonObjectSchema>(
+            compile(
+                $$"""
+                    '$schema': '$$draft2020Uri'
+                    '$defs': { a: { title: current } }
+                    definitions: { a: { title: legacy } }
+                """
+            )
+        )
+
+        val defs = assertNotNull(root.keyword<Defs>())
+        val definitions = assertNotNull(root.keyword<Definitions>())
+        assertEquals("current", assertIs<JsonObjectSchema>(defs.byName["a"]).title)
+        assertEquals("legacy", assertIs<JsonObjectSchema>(definitions.byName["a"]).title)
     }
 
     @Test
