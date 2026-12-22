@@ -15,6 +15,9 @@ import com.intellij.psi.PsiManager
 import org.kson.jetbrains.KsonLanguage
 import org.kson.jetbrains.util.getIndentType
 import org.kson.jetbrains.util.getLineIndentLevel
+import org.kson.tooling.KsonTooling
+import org.kson.tooling.KsonTooling.indentForLine
+import org.kson.tools.IndentType
 
 class KsonEnterHandlerDelegate : EnterHandlerDelegate {
     companion object {
@@ -148,10 +151,16 @@ class KsonEnterHandlerDelegate : EnterHandlerDelegate {
             document.deleteString(lineStart, lineStart + leadingWhitespaceLength)
         }
 
-        // Calculate the indent level
         val indentType = file.getIndentType()
-        val indentAdjustment = document.getLineIndentLevel(lineNumber, indentType)
-        val newIndent = indentType.indentString.repeat(indentAdjustment)
+        val newIndent = indentForLine(
+            KsonTooling.parse(document.text),
+            lineNumber,
+            indentType is IndentType.Space,
+            indentType.indentString.length
+        ) ?: run {
+            val indentAdjustment = document.getLineIndentLevel(lineNumber, indentType)
+            indentType.indentString.repeat(indentAdjustment)
+        }
 
         // Insert the calculated indent
         document.insertString(lineStart, newIndent)

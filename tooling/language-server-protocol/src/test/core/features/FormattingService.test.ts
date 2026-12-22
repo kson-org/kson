@@ -252,3 +252,30 @@ describe('KSON Formatter', () => {
         assertFormatting(content, expected, insertSpaces);
     })
 });
+
+describe('KSON indent on ENTER', () => {
+    const formattingService = new FormattingService();
+
+    function indentLine(content: string, line: number, insertSpaces: boolean = true) {
+        const document = TextDocument.create('test://test.kson', 'kson', 0, content);
+        const ksonDocument = new KsonDocument(document, KsonTooling.getInstance().parse(content));
+        const edits = formattingService.indentLine(ksonDocument, line, {insertSpaces, tabSize: 2});
+        return {edits, result: applyEdits(document, edits)};
+    }
+
+    it('should indent a new line after a list element to the element\'s properties', () => {
+        assert.strictEqual(indentLine('- one: val\n', 1).result, '- one: val\n  ');
+    });
+
+    it('should replace the existing indent, using tabs when the editor does', () => {
+        assert.strictEqual(indentLine('a: {\n  \n}', 1, false).result, 'a: {\n\t\n}');
+    });
+
+    it('should return no edit when the line already has the right indent', () => {
+        assert.deepStrictEqual(indentLine('- one: val\n  ', 1).edits, []);
+    });
+
+    it('should return no edit when there is no indent to suggest', () => {
+        assert.deepStrictEqual(indentLine('a: {\n  b: 1\n}', 2).edits, []);
+    });
+});

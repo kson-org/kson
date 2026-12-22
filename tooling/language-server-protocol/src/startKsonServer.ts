@@ -154,6 +154,11 @@ export function startKsonServer(
             // Document formatting
             documentFormattingProvider: true,
 
+            // Re-indent the new line after ENTER
+            documentOnTypeFormattingProvider: {
+                firstTriggerCharacter: '\n',
+            },
+
             diagnosticProvider: textDocumentService.clientPullsDiagnostics ? {
                 identifier: distributionId,
                 interFileDependencies: false,

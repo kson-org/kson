@@ -21,6 +21,7 @@ import org.kson.schema.SchemaDocument
 import org.kson.schema.descend
 import org.kson.tooling.navigation.CaretSite
 import org.kson.tooling.navigation.isAtOrAfter
+import org.kson.tools.IndentType
 import org.kson.validation.SourceContext
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonString
@@ -352,6 +353,20 @@ object KsonTooling {
         val symbols = document.documentSymbols
         if (symbols.isEmpty()) return emptyList()
         return SiblingKeyBuilder.build(symbols, line, column)
+    }
+
+    /**
+     * The whitespace to put before the content of [line], or null to leave the line as the editor has it.
+     * See [org.kson.tooling.indentForLine]
+     *
+     * @param document The pre-parsed KSON document
+     * @param line Zero-based line number
+     * @param insertSpaces Whether the editor indents with spaces rather than tabs
+     * @param tabSize The number of spaces in one indent, when [insertSpaces] is true
+     */
+    fun indentForLine(document: ToolingDocument, line: Int, insertSpaces: Boolean, tabSize: Int): String? {
+        val indentType = if (insertSpaces) IndentType.Space(tabSize) else IndentType.Tab()
+        return indentForLine(document, line, indentType)
     }
 
     /**
