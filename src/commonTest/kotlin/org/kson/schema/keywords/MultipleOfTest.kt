@@ -40,4 +40,13 @@ class MultipleOfTest : JsonSchemaTest {
 
     @Test
     fun negativeDecimalNonMultipleIsInvalid() = checkMultipleOf("-0.35", "0.1", false)
+
+    @Test
+    fun largeIntegerNonMultipleIsInvalid() = checkMultipleOf("20000000001", "2", false)
+
+    @Test
+    fun largeDecimalNonMultipleIsInvalid() = checkMultipleOf("100000000.005", "0.01", false)
+
+    @Test
+    fun largeDecimalMultipleIsValid() = checkMultipleOf("123456789.01", "0.01", true)
 }
