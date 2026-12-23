@@ -931,6 +931,17 @@ class SchemaReadingTest : JsonSchemaTest {
     }
 
     @Test
+    fun testDefinitionsLeavesOutAnEntryThatIsNotASchema() {
+        for ((notASchema, errorType) in notSchemas) {
+            val source = "definitions: { a: {}, b: $notASchema, c: {} }"
+            val parsed = KsonCore.parseSchema(source)
+            assertEquals(listOf(errorType), parsed.messages.map { it.message.type }, source)
+            val root = assertIs<JsonObjectSchema>(parsed.jsonSchema, source)
+            assertEquals(listOf("a", "c"), assertNotNull(root.keyword<Defs>(), source).byName.keys.toList(), source)
+        }
+    }
+
+    @Test
     fun testAMalformedValueAndARefThatNamesNothingAreNotSchemas() {
         val root = assertIs<JsonObjectSchema>(SchemaDocumentIndex(SchemaDocument(assertNotNull(KsonCore.parseToAst($$"""
             properties: { malformed: 42, unresolved: { '$ref': '#/nope' } }

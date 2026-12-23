@@ -1,4 +1,4 @@
-package org.kson.schema
+package org.kson.schema.readers
 
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
@@ -9,6 +9,10 @@ import org.kson.parser.messages.MessageType.SCHEMA_INTEGER_REQUIRED
 import org.kson.parser.messages.MessageType.SCHEMA_NUMBER_REQUIRED
 import org.kson.parser.messages.MessageType.SCHEMA_OBJECT_REQUIRED
 import org.kson.parser.messages.MessageType.SCHEMA_STRING_OR_EMBED_BLOCK_REQUIRED
+import org.kson.schema.JsonSchema
+import org.kson.schema.SchemaLookup
+import org.kson.schema.Subschema
+import org.kson.schema.asSchemaInteger
 import org.kson.schema.keywords.Keyword
 import org.kson.value.EmbedBlock
 import org.kson.value.KsonList
@@ -82,10 +86,10 @@ internal fun integer(name: String, keyword: (Long) -> Keyword) = KeywordReader {
     }
 }
 
-internal fun schemaHolder(
+private fun schemaHolder(
     read: (SchemaReading) -> List<Keyword>,
     paths: (Map<String, KsonValue>) -> List<List<ReferenceToken>>
-) = object : KeywordReader {
+): KeywordReader = object : KeywordReader {
     override fun read(reading: SchemaReading) = read(reading)
     override fun subschemaPaths(properties: Map<String, KsonValue>) = paths(properties)
 }
@@ -99,9 +103,14 @@ internal fun schema(name: String, keyword: (JsonSchema) -> Keyword) = schemaHold
     { schemaAt(it, name) }
 )
 
-/** Reads [name], whose value must be an object of schemas.  Entries that are not schemas remain as [NotASchema]s. */
-internal fun schemaMap(name: String, keyword: (Map<KsonString, Subschema>) -> Keyword) = schemaHolder(
-    { reading -> listOfNotNull(readSchemaMap(reading, name)?.let(keyword)) },
+/** Reads [name], whose value must be an object of schemas.  Entries that are not schemas are skipped. */
+internal fun schemaMap(name: String, keyword: (Map<String, JsonSchema>) -> Keyword) = schemaHolder(
+    { reading ->
+        val schemas = readSchemaMap(reading, name)?.mapNotNull { (propertyName, schema) ->
+            (schema as? JsonSchema)?.let { propertyName.value to it }
+        }?.toMap()
+        listOfNotNull(schemas?.let(keyword))
+    },
     { schemasInObject(it, name) }
 )
 
