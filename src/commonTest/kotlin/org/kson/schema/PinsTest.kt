@@ -620,6 +620,47 @@ class PinsTest {
     }
 
     @Test
+    fun aPropertyThatIsACycleOfRefsBesideOtherKeywordsPinsNothing() {
+        val schema = compiled(
+            $$"""
+                '$schema': 'https://json-schema.org/draft/2020-12/schema'
+                properties: { kind: { '$ref': '#/$defs/b', type: string } }
+                '$defs': { b: { '$ref': '#/properties/kind', type: string } }
+            """.trimIndent()
+        )
+
+        assertEquals(emptyMap(), assertIs<JsonObjectSchema>(schema).pinnedProperties(setOf("kind")))
+    }
+
+    @Test
+    fun aCycleOfRefsBesideOtherKeywordsKeepsThePinsItPasses() {
+        val schema = compiled(
+            $$"""
+                '$schema': 'https://json-schema.org/draft/2020-12/schema'
+                properties: { kind: { '$ref': '#/$defs/b', enum: [circle, square] } }
+                '$defs': { b: { '$ref': '#/properties/kind', const: circle } }
+            """.trimIndent()
+        )
+
+        val pinned = assertIs<JsonObjectSchema>(schema).pinnedProperties(setOf("kind"))
+        assertEquals(mapOf("kind" to setOf(kson("circle"))), pinned)
+    }
+
+    @Test
+    fun aPropertyThatIsAChainOfRefsBesideOtherKeywordsPinsTheValueAtItsEnd() {
+        val schema = compiled(
+            $$"""
+                '$schema': 'https://json-schema.org/draft/2020-12/schema'
+                properties: { kind: { '$ref': '#/$defs/b', type: string } }
+                '$defs': { b: { '$ref': '#/$defs/end', type: string }, end: { const: circle } }
+            """.trimIndent()
+        )
+
+        val pinned = assertIs<JsonObjectSchema>(schema).pinnedProperties(setOf("kind"))
+        assertEquals(mapOf("kind" to setOf(kson("circle"))), pinned)
+    }
+
+    @Test
     fun aPropertyThatRefsItsOwnSchemaPinsNothing() {
         val branches = branchesOf(
             $$"""

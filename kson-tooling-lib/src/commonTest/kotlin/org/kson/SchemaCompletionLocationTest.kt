@@ -3212,6 +3212,22 @@ class SchemaCompletionLocationTest {
     }
 
     @Test
+    fun testAOneOfBranchWhoseRefNamesNothingStillFitsTheDocument() {
+        for (schemaLine in listOf("", $$"'$schema': 'https://json-schema.org/draft/2020-12/schema'")) {
+            val schema = $$"""
+                $$schemaLine
+                properties:
+                  p:
+                    oneOf:
+                      - { '$ref': '#/nope', properties: { fromDangling: { type: string } } }
+                      - { properties: { fromOther: { type: string } } }
+            """.trimIndent()
+
+            assertCompletionLabels(schema, "p: { <caret> }", setOf("fromDangling", "fromOther"))
+        }
+    }
+
+    @Test
     fun testAnIfWithASchemaItCannotReadStillDecides() {
         val schema = """
             properties: { mode: { type: string } }

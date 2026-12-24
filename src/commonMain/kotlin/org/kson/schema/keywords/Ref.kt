@@ -25,11 +25,13 @@ class Ref internal constructor(
     internal fun resolvedSchema(): JsonSchema? = (chainEnd as? RefChainEnd.Reached)?.subschema as? JsonSchema
 
     /**
-     * A short name for the referenced schema: its `title`, else the last JSON Pointer token of
-     * [reference] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
+     * A short name for the referenced schema: a `title`, or else the last JSON Pointer token of [reference]
+     * (`#/$defs/TaskModel` -> `TaskModel`), or null when it has neither.
      */
     internal fun refShortName(): String? =
-        (resolvedSchema() as? JsonObjectSchema)?.title ?: pointerTail(reference.value)
+        (target.value as? JsonObjectSchema)?.title
+            ?: (resolvedSchema() as? JsonObjectSchema)?.title
+            ?: pointerTail(reference.value)
 
     /** Validates [ksonValue] against the schema this `$ref` leads to, or reports why it leads to none */
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
@@ -44,15 +46,17 @@ class Ref internal constructor(
     }
 
     /**
-     * Follows the `$ref` of [subschema] to its target, the target's `$ref` to its own target, and so on.  The chain
-     * ends at a subschema without a `$ref` to follow, or at a `$ref` that leads back to a schema in the chain.
+     * Follows the `$ref` of [subschema] to its target, the target's `$ref` to its own target, and so on, for as long as
+     * each schema [just references][isJustReferencing].  The chain ends at the first subschema that does more than
+     * reference, or at a `$ref` that leads back to a schema in the chain.
      * The whole chain is followed to its end, since following only one `$ref` at a time would never notice a cycle.
      */
     private fun followRefs(subschema: Subschema): RefChainEnd {
         val followed = mutableListOf<Subschema>()
         var current = subschema
         while (true) {
-            val refKeyword = (current as? JsonObjectSchema)?.ref ?: return RefChainEnd.Reached(current)
+            val refKeyword = (current as? JsonObjectSchema)?.takeIf { it.isJustReferencing }?.ref
+                ?: return RefChainEnd.Reached(current)
             followed.add(current)
             val target = refKeyword.target.value
             if (followed.any { it === target }) return RefChainEnd.Cycle(refKeyword.reference)
@@ -62,13 +66,20 @@ class Ref internal constructor(
 
     /** Where a chain of `$ref`s ends */
     private sealed interface RefChainEnd {
-        /** The chain ends at [subschema], which has no `$ref` to follow */
+        /** The chain ends at [subschema], which does not just reference */
         data class Reached(val subschema: Subschema) : RefChainEnd
 
         /** The chain leads back to a schema in it at the `$ref` whose value is [reference] */
         data class Cycle(val reference: KsonString) : RefChainEnd
     }
 }
+
+/**
+ * Whether this schema just references another: its `$ref` is its only keyword that validates.  For example,
+ * `{ title: "B", $ref: c }` just references, while `{ $ref: c, type: string }` also validates with `type`.
+ */
+private val JsonObjectSchema.isJustReferencing: Boolean
+    get() = keywords.singleOrNull { it is Assertion || it is Applicator } is Ref
 
 /** The last token of a `$ref` fragment that is a rooted JSON Pointer, else `null`. */
 private fun pointerTail(refString: String): String? {

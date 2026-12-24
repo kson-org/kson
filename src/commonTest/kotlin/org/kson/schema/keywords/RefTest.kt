@@ -24,7 +24,7 @@ class RefTest : JsonSchemaTest {
     )
 
     private fun JsonObjectSchema.definition(name: String): JsonSchema =
-        assertNotNull(keyword<Defs>()).byName.getValue(name)
+        assertNotNull(keyword<Defs>()?.byName ?: keyword<Definitions>()?.byName).getValue(name)
 
     private fun JsonObjectSchema.refOfProperty(name: String): Ref =
         assertNotNull(assertIs<JsonObjectSchema>(propertySchema(name)).ref)
@@ -44,6 +44,29 @@ class RefTest : JsonSchemaTest {
             """.trimIndent()
         )
         assertSame(root.definition("b"), root.refOfProperty("p").resolvedSchema())
+    }
+
+    @Test
+    fun aChainPassesOnlyThroughSchemasThatJustReference() {
+        val root = rootOf(
+            $$"""
+                '$schema': 'https://json-schema.org/draft/2020-12/schema'
+                properties:
+                  titled: { '$ref': '#/$defs/titled' }
+                  positive: { '$ref': '#/$defs/positive' }
+                  negated: { '$ref': '#/$defs/negated' }
+                  .
+                '$defs':
+                  number: { type: number }
+                  titled: { '$ref': '#/$defs/number', title: titled }
+                  positive: { '$ref': '#/$defs/titled', exclusiveMinimum: 0 }
+                  negated: { '$ref': '#/$defs/titled', not: { type: number } }
+            """.trimIndent()
+        )
+
+        assertSame(root.definition("number"), root.refOfProperty("titled").resolvedSchema())
+        assertSame(root.definition("positive"), root.refOfProperty("positive").resolvedSchema())
+        assertSame(root.definition("negated"), root.refOfProperty("negated").resolvedSchema())
     }
 
     @Test
