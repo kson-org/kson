@@ -55,10 +55,10 @@ internal abstract class Draft {
     }
 
     private fun readKeywords(properties: Map<String, KsonValue>, lookup: SchemaLookup, ref: Ref?): JsonObjectSchema {
-        val keywords = mutableListOf<Keyword>()
+        val keywords = listOfNotNull<Keyword>(ref).toMutableList()
         val errors = mutableListOf<LoggedMessage>()
         for (reader in readers) {
-            val reading = SchemaReading(properties, lookup, reader.subschemaPaths(properties).toSet(), ref)
+            val reading = SchemaReading(properties, lookup, reader.subschemaPaths(properties).toSet())
             keywords += reader.read(reading)
             errors += reading.errors
         }

@@ -25,7 +25,7 @@ class KeywordReaderTest {
             override fun subschema(path: List<ReferenceToken>) = JsonBooleanSchema(true)
             override fun schemaNamedBy(ref: String) = SchemaResolution.Failed(RefResolution.NotFound)
         }
-        val reading = SchemaReading(schema.propertyLookup, trueAtEveryPath, declaredPaths = emptySet(), ref = null)
+        val reading = SchemaReading(schema.propertyLookup, trueAtEveryPath, declaredPaths = emptySet())
 
         assertFailsWith<IllegalStateException> { undeclared.read(reading) }
     }

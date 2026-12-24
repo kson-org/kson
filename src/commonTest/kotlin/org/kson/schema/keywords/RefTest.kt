@@ -24,7 +24,7 @@ class RefTest : JsonSchemaTest {
     )
 
     private fun JsonObjectSchema.definition(name: String): JsonSchema =
-        assertNotNull(keyword<Defs>()).byName.getValue(name)
+        assertNotNull(keyword<Defs>()?.byName ?: keyword<Definitions>()?.byName).getValue(name)
 
     private fun JsonObjectSchema.refOfProperty(name: String): Ref =
         assertNotNull(assertIs<JsonObjectSchema>(propertySchema(name)).ref)

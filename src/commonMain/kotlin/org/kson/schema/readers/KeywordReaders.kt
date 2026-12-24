@@ -9,11 +9,12 @@ import org.kson.schema.keywords.Enum
 import org.kson.value.*
 import org.kson.value.navigation.json_pointer.ReferenceToken
 
+/** Checks that `$ref` is a string and gives no keyword */
 internal object RefReader : KeywordReader {
     override fun read(reading: SchemaReading): List<Keyword> {
         val ref = reading[$$"$ref"]
         if (ref != null && ref !is KsonString) reading.error(ref.location, SCHEMA_STRING_REQUIRED.create($$"$ref"))
-        return listOfNotNull(reading.ref)
+        return emptyList()
     }
 }
 

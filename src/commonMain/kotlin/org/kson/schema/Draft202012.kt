@@ -13,6 +13,7 @@ internal object Draft202012 : Draft() {
         stringOrEmbedBlock($$"$comment", ::Comment),
         DefaultReader,
         schemaMap($$"$defs", ::Defs),
+        schemaMap("definitions", ::Definitions),
         TypeReader,
         number("minimum", ::Minimum),
         number("maximum", ::Maximum),
