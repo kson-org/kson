@@ -10,19 +10,17 @@ package org.kson.jsonsuite
  */
 fun schemaTestSuiteExclusions(): Map<SchemaDraft, Set<String>> = mapOf(
     SchemaDraft.DRAFT_7 to futureDraftRefTests +
-        crossDraftPrefixItemsTests +
         sharedFormatAssertionTests +
         ecmascriptRegexTests +
         bignumTests +
         multipleOfToleranceTests +
         contentTests,
-    SchemaDraft.DRAFT_2020_12 to sharedFormatAssertionTests +
+    SchemaDraft.DRAFT_2020_12 to historicDraftRefTests +
+        sharedFormatAssertionTests +
         draft2020_12OnlyFormatAssertionTests +
         dynamicRefTests +
         unevaluatedTests +
-        prefixItemsTests +
         minMaxContainsTests +
-        dependentKeywordTests +
         anchorTests +
         vocabularyTests +
         unicodePropertyEscapeTests +
@@ -39,9 +37,12 @@ private val futureDraftRefTests = setOf(
     "optional/cross-draft::refs to future drafts are processed as future drafts (2019)::missing bar is invalid"
 )
 
-/** As [prefixItemsTests], for the Draft 7 test that refers to a Draft 2020-12 document using `prefixItems` */
-private val crossDraftPrefixItemsTests = setOf(
-    "optional/cross-draft::refs to future drafts are processed as future drafts (2020)::first item not a string is invalid"
+/**
+ * KSON has no Draft 2019-09, so the Draft 2019-09 document this test refers to is read in the root's Draft 2020-12,
+ * which applies its `prefixItems`
+ */
+private val historicDraftRefTests = setOf(
+    "optional/cross-draft::refs to historic drafts are processed as historic drafts (2019)::first item not a string is valid"
 )
 
 /** These expect `format` to be asserted, but KSON treats `format` as an annotation only */
@@ -602,7 +603,7 @@ private val unevaluatedTests = setOf(
     "unevaluatedItems::unevaluatedItems with nested items::with invalid additional item",
     "unevaluatedItems::unevaluatedItems with nested tuple (prefixItems)::with unevaluated items",
     "unevaluatedItems::unevaluatedItems with not (prefixItems)::with unevaluated items",
-    "unevaluatedItems::unevaluatedItems with oneOf (prefixItems)::with no unevaluated items",
+    "unevaluatedItems::unevaluatedItems with oneOf (prefixItems)::with unevaluated items",
     "unevaluatedItems::unevaluatedItems with tuple (prefixItems)::with unevaluated items",
     "unevaluatedProperties::Evaluated properties collection needs to consider instance location with additionalProperties::with an unevaluated property that exists at another location",
     "unevaluatedProperties::Evaluated properties collection needs to consider instance location with patternProperties::with an unevaluated property that exists at another location",
@@ -651,26 +652,6 @@ private val unevaluatedTests = setOf(
     "unevaluatedProperties::unevaluatedProperties with oneOf::with unevaluated properties"
 )
 
-/** KSON does not support `prefixItems`, so applies `items` to every item instead of those after the prefix */
-private val prefixItemsTests = setOf(
-    "items::a schema given for prefixItems::wrong types",
-    "items::items and subitems::fewer items is valid",
-    "items::items and subitems::valid items",
-    "items::prefixItems validation adjusts the starting index for items::valid items",
-    "items::prefixItems with boolean schemas::array with two items is invalid",
-    "items::prefixItems with heterogeneous array::valid instance",
-    "items::prefixItems with no additional items permitted::equal number of items present",
-    "items::prefixItems with no additional items permitted::fewer number of items present (1)",
-    "items::prefixItems with no additional items permitted::fewer number of items present (2)",
-    "ref::relative pointer ref to array::mismatch array",
-    "uniqueItems::uniqueItems with prefixItems and items=false::[false, true] from items array is valid",
-    "uniqueItems::uniqueItems with prefixItems and items=false::[true, false] from items array is valid",
-    "uniqueItems::uniqueItems=false with prefixItems and items=false::[false, false] from items array is valid",
-    "uniqueItems::uniqueItems=false with prefixItems and items=false::[false, true] from items array is valid",
-    "uniqueItems::uniqueItems=false with prefixItems and items=false::[true, false] from items array is valid",
-    "uniqueItems::uniqueItems=false with prefixItems and items=false::[true, true] from items array is valid"
-)
-
 /** KSON does not support `minContains` or `maxContains` */
 private val minMaxContainsTests = setOf(
     "contains::maxContains < minContains::invalid maxContains",
@@ -691,26 +672,6 @@ private val minMaxContainsTests = setOf(
     "contains::minContains=2 with contains with a decimal value::one element matches, invalid minContains",
     "contains::minContains=2 with contains::all elements match, invalid minContains",
     "contains::minContains=2 with contains::some elements match, invalid minContains"
-)
-
-/** KSON does not support `dependentRequired` or `dependentSchemas`, only their Draft 7 predecessor `dependencies` */
-private val dependentKeywordTests = setOf(
-    "dependentRequired::dependencies with escaped characters::CRLF missing dependent",
-    "dependentRequired::dependencies with escaped characters::quoted quotes missing dependent",
-    "dependentRequired::multiple dependents required::missing both dependencies",
-    "dependentRequired::multiple dependents required::missing dependency",
-    "dependentRequired::multiple dependents required::missing other dependency",
-    "dependentRequired::single dependency::missing dependency",
-    "dependentSchemas::boolean subschemas::object with both properties is invalid",
-    "dependentSchemas::boolean subschemas::object with property having schema false is invalid",
-    "dependentSchemas::dependent subschema incompatible with root::matches both",
-    "dependentSchemas::dependent subschema incompatible with root::matches root",
-    "dependentSchemas::dependents with escaped characters::quoted quote",
-    "dependentSchemas::dependents with escaped characters::quoted quote invalid under dependent schema",
-    "dependentSchemas::dependents with escaped characters::quoted tab invalid under dependent schema",
-    "dependentSchemas::single dependency::wrong type",
-    "dependentSchemas::single dependency::wrong type both",
-    "dependentSchemas::single dependency::wrong type other"
 )
 
 /** KSON does not support `$anchor` */

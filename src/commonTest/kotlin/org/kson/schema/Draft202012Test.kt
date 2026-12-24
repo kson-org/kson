@@ -9,6 +9,7 @@ import org.kson.schema.keywords.Minimum
 import org.kson.schema.keywords.Ref
 import org.kson.schema.keywords.Title
 import org.kson.uri.UriReference
+import org.kson.validation.SourceContext
 import org.kson.value.KsonValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,6 +40,12 @@ class Draft202012Test {
         SchemaDocumentIndex(root).rootSchema.errors.map { it.message.type }
 
     private fun accepts(schema: JsonSchema, instance: String): Boolean = schema.isValid(value(instance), MessageSink())
+
+    private fun validationMessages(schema: JsonSchema, instance: String): List<MessageType> {
+        val messageSink = MessageSink()
+        schema.validate(value(instance), messageSink, SourceContext())
+        return messageSink.loggedMessages().map { it.message.type }
+    }
 
     /**
      * Returns a schema document that starts with [schemaLine].  It rejects 7 in Draft 2020-12, which applies the
@@ -114,13 +121,16 @@ class Draft202012Test {
     @Test
     fun definitionsAndDependenciesStillHoldSubschemasButAdditionalItemsDoesNot() {
         assertEquals(
-            setOf($$"$defs/d", "definitions/e", "items", "dependencies/f"),
+            setOf($$"$defs/d", "definitions/e", "items", "dependencies/f", "prefixItems/0", "dependentSchemas/a"),
             paths(
                 $$"""
                     '$defs': { d: {} }
                     definitions: { e: {} }
                     items: {}
                     additionalItems: {}
+                    prefixItems: [{}]
+                    dependentSchemas: { a: {} }
+                    dependentRequired: { b: [c] }
                     dependencies: { f: {} }
                 """
             ).toSet()
@@ -360,7 +370,62 @@ class Draft202012Test {
     }
 
     @Test
-    fun itemsIsOneSchemaForEveryItem() {
+    fun prefixItemsGivesTheSchemasOfTheLeadingItemsAndItemsThoseOfTheItemsAfterThem() {
+        val schema =
+            compile($$"{ '$schema': '$$draft2020Uri', prefixItems: [{ type: string }], items: { type: number } }")
+        assertTrue(accepts(schema, "[a, 1, 2]"))
+        assertFalse(accepts(schema, "[1]"))
+        assertFalse(accepts(schema, "[a, b]"))
+
+        val noMoreItems = compile($$"{ '$schema': '$$draft2020Uri', prefixItems: [{ type: string }], items: false }")
+        assertTrue(accepts(noMoreItems, "[a]"))
+        assertEquals(listOf(MessageType.SCHEMA_ADDITIONAL_ITEMS_NOT_ALLOWED), validationMessages(noMoreItems, "[a, 1]"))
+    }
+
+    @Test
+    fun prefixItemsMustBeAListAndEachOfItsEntriesKeepsItsPosition() {
+        val notAList = SchemaDocument(value($$"{ '$schema': '$$draft2020Uri', prefixItems: { type: string } }"))
+        assertEquals(listOf(MessageType.SCHEMA_ARRAY_REQUIRED), schemaErrors(notAList))
+
+        val root = SchemaDocument(value($$"{ '$schema': '$$draft2020Uri', prefixItems: [5, { type: number }] }"))
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN), schemaErrors(root))
+        val schema = assertIs<JsonSchema>(SchemaDocumentIndex(root).rootSchema)
+        assertTrue(accepts(schema, "[a, 1]"))
+        assertFalse(accepts(schema, "[1, a]"))
+    }
+
+    @Test
+    fun dependentSchemasAndDependentRequiredApplyToAnObjectWithTheirProperty() {
+        val schema = compile(
+            $$"""
+                '$schema': '$$draft2020Uri'
+                dependentRequired: { a: [b] }
+                dependentSchemas: { c: { required: [d] } }
+            """
+        )
+
+        assertFalse(accepts(schema, "a: 1"))
+        assertTrue(accepts(schema, "{ a: 1, b: 2 }"))
+        assertFalse(accepts(schema, "c: 1"))
+        assertTrue(accepts(schema, "{ c: 1, d: 2 }"))
+    }
+
+    @Test
+    fun dependentRequiredMustBeAnObjectOfListsOfPropertyNames() {
+        val errorsBySchema = mapOf(
+            "dependentRequired: 5" to MessageType.SCHEMA_OBJECT_REQUIRED.create("dependentRequired"),
+            "dependentRequired: { a: b }" to MessageType.SCHEMA_DEPENDENT_REQUIRED_LIST_REQUIRED.create(),
+            "dependentRequired: { a: [1] }" to
+                MessageType.SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED.create("dependentRequired")
+        )
+        for ((schema, error) in errorsBySchema) {
+            val root = SchemaDocument(value($$"{ '$schema': '$$draft2020Uri', $$schema }"))
+            assertEquals(listOf(error), SchemaDocumentIndex(root).rootSchema.errors.map { it.message }, schema)
+        }
+    }
+
+    @Test
+    fun itemsIsOneSchemaNotAList() {
         val schema = compile($$"{ '$schema': '$$draft2020Uri', items: { type: number } }")
         assertTrue(accepts(schema, "[1, 2]"))
         assertFalse(accepts(schema, "[1, two]"))

@@ -24,7 +24,7 @@ internal object Draft202012 : Draft() {
         integer("maxLength", ::MaxLength),
         PatternReader,
         EnumReader,
-        schema("items") { Items(it, prefixItems = null) },
+        PrefixItemsAndItemsReader,
         schema("contains", ::Contains),
         integer("minItems", ::MinItems),
         integer("maxItems", ::MaxItems),
@@ -40,6 +40,8 @@ internal object Draft202012 : Draft() {
         schema("not", ::Not),
         IfReader,
         DependenciesReader,
+        schemaMap("dependentSchemas", ::DependentSchemas),
+        DependentRequiredReader,
         schema("propertyNames", ::PropertyNames),
     )
 
