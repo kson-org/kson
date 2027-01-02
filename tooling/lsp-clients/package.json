@@ -8,6 +8,7 @@
     "buildMonaco": "pnpm run compile && pnpm --filter @kson_org/monaco-editor run build",
     "buildVSCode": "pnpm run compile && pnpm --filter ./vscode run packagePlugin",
     "buildMonacoIframe": "pnpm run compile && pnpm --filter @kson_org/monaco-editor run build:iframe",
+    "buildClaudeCode": "pnpm --filter ./claude-code run build",
     "buildPlugins": "pnpm run buildMonaco && pnpm run buildVSCode",
     "compile": "pnpm --filter @kson/lsp-shared run compile && pnpm --filter ./vscode run compile",
     "clean": "pnpm -r run clean",
