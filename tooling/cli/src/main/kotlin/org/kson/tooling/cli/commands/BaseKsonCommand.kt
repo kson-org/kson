@@ -2,14 +2,13 @@ package org.kson.tooling.cli.commands
 
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.ProgramResult
-import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.file
-import com.github.ajalt.clikt.parameters.types.outputStream
 import org.kson.Kson
 import org.kson.Message
 import org.kson.SchemaResult
 import org.kson.SchemaValidator
+import java.io.IOException
 
 abstract class BaseKsonCommand(
     name: String? = null
@@ -17,9 +16,8 @@ abstract class BaseKsonCommand(
     private val inputFile by option("-i", "--input", help = "Input file (default: stdin)")
         .file(mustExist = true, canBeDir = false, mustBeReadable = true)
 
-    private val output by option("-o", "--output", help = "Output file (default: stdout)")
-        .outputStream(truncateExisting = true)
-        .default(System.out)
+    private val outputFile by option("-o", "--output", help = "Output file (default: stdout)")
+        .file(canBeDir = false)
 
     private val schema by option("-s", "--schema", help = "Path to KSON schema file for validation")
         .file(mustExist = true, canBeDir = false, mustBeReadable = true)
@@ -55,8 +53,26 @@ abstract class BaseKsonCommand(
         return source.bufferedReader().use { it.readText() }
     }
 
+    /**
+     * Writes [content] to the configured destination: [outputFile], or stdout when it is absent or `-`.
+     *
+     * [outputFile] is only opened here, once there is a result to write, because opening it empties it. Opening it
+     * any earlier loses the input when formatting in place, and loses the previous output when a command fails.
+     */
     protected fun writeOutput(content: String) {
-        output.bufferedWriter().use { it.write(content) }
+        val file = outputFile
+        if (file == null || file.path == "-") {
+            System.out.write(content.toByteArray())
+            System.out.flush()
+            return
+        }
+
+        try {
+            file.writeText(content)
+        } catch (e: IOException) {
+            echo("Error writing output: ${e.message}", err = true)
+            throw ProgramResult(1)
+        }
     }
 
     /**

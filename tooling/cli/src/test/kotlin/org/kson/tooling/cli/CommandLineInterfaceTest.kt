@@ -8,7 +8,9 @@ import org.kson.tooling.cli.commands.ValidateCommand
 import org.kson.tooling.cli.commands.YamlCommand
 import org.kson.tooling.cli.generated.CLI_NAME
 import org.kson.tooling.cli.generated.KSON_VERSION
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.PrintStream
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -616,6 +618,69 @@ class CommandLineInterfaceTest {
         } finally {
             inputFile.delete()
             outputFile.delete()
+        }
+    }
+
+    @Test
+    fun testFormatInPlaceKeepsFileContents() {
+        val file = File.createTempFile("in-place", ".kson")
+        file.deleteOnExit()
+
+        try {
+            file.writeText("""key: "value"""")
+
+            val result = KsonFormatCommand().test(
+                listOf("-i", file.absolutePath, "-o", file.absolutePath)
+            )
+
+            assertEquals(0, result.statusCode, result.output)
+            assertEquals("key: value", file.readText())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun testFailedRunLeavesOutputFileUntouched() {
+        val inputFile = File.createTempFile("invalid", ".kson")
+        inputFile.deleteOnExit()
+        val outputFile = File.createTempFile("existing", ".json")
+        outputFile.deleteOnExit()
+
+        try {
+            inputFile.writeText("key: [1, 2")
+            outputFile.writeText("existing content")
+
+            val result = JsonCommand().test(
+                listOf("-i", inputFile.absolutePath, "-o", outputFile.absolutePath)
+            )
+
+            assertEquals(1, result.statusCode, result.output)
+            assertEquals("existing content", outputFile.readText())
+        } finally {
+            inputFile.delete()
+            outputFile.delete()
+        }
+    }
+
+    @Test
+    fun testDashAsOutputFileWritesToStdout() {
+        val inputFile = File.createTempFile("input", ".kson")
+        inputFile.deleteOnExit()
+        val originalOut = System.out
+        val capturedOut = ByteArrayOutputStream()
+
+        try {
+            inputFile.writeText("""key: "value"""")
+            System.setOut(PrintStream(capturedOut))
+
+            val result = KsonFormatCommand().test(listOf("-i", inputFile.absolutePath, "-o", "-"))
+
+            assertEquals(0, result.statusCode, result.output)
+            assertEquals("key: value", capturedOut.toString())
+        } finally {
+            System.setOut(originalOut)
+            inputFile.delete()
         }
     }
 
